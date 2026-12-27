@@ -2,9 +2,9 @@
   {
     "id": "witanime-volt-fixed",
     "name": "WitAnime (Gate Fix)",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "author": "HB132",
-    "description": "WitAnime Arabic provider with per-server gate settings and rate-limit diagnostics.",
+    "description": "WitAnime Arabic provider rolled back to the confirmed 1.0.2 playback flow with gate redirect fixes.",
     "type": "onlinestream-provider",
     "language": "typescript",
     "lang": "ar",
