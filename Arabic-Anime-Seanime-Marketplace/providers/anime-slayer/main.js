@@ -52,14 +52,16 @@ class Provider {
     }
 
     async postForm(url, values, referer) {
-        const base = new URL(referer || this.mainUrl + "/");
+        const refererValue = String(referer || this.mainUrl + "/");
+        const originMatch = refererValue.match(/^(https?:\/\/[^/]+)/i);
+        const origin = originMatch ? originMatch[1] : this.mainUrl;
         const res = await fetch(url, {
             method: "POST",
             headers: {
                 "User-Agent": this.userAgent,
                 "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                "Origin": base.origin,
-                "Referer": base.toString(),
+                "Origin": origin,
+                "Referer": refererValue,
                 "Accept": "application/json, text/plain, */*"
             },
             body: this.formEncode(values)
