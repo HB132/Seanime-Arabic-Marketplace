@@ -100,9 +100,9 @@
   {
     "id": "anime-slayer-hb132",
     "name": "AnimeSlayer",
-    "version": "0.3.1",
+    "version": "0.3.2",
     "author": "HB132",
-    "description": "AnimeSlayer.to provider with aligned Chrome fingerprint, HTTP fallback, and detailed request diagnostics.",
+    "description": "AnimeSlayer.to provider using native-style HTML requests and detailed access diagnostics.",
     "type": "onlinestream-provider",
     "language": "javascript",
     "lang": "ar",
