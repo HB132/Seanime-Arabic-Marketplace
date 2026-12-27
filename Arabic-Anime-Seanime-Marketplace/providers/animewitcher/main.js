@@ -554,7 +554,7 @@ class Provider {
                             openBrowser: !!(f.open_browser && f.open_browser.booleanValue),
                             visible: !(f.visible && f.visible.booleanValue === false)
                         };
-                    }).filter(s => s.name && (s.link || s.originalLink) && !(s.visible && s.visible.booleanValue === false));
+                    }).filter(s => s.name && (s.link || s.originalLink) && s.visible !== false);
                     if (servers.length) return servers;
                 } catch (e) { console.warn("[AnimeWitcher] fallback server collection failed: " + String(e)); }
             }
