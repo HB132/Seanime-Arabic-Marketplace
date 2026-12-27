@@ -257,7 +257,7 @@ class Provider {
         // Episode cards may append tracking/query fragments. The actual watch
         // route is the clean path; upstream removes these before requesting it.
         const rawWatchUrl = this.absolute(episode && episode.url ? episode.url : episode.id);
-        const watchUrl = rawWatchUrl.split(/[?#]/)[0].replace(/\\/+$/, "");
+        const watchUrl = rawWatchUrl.split(/[?#]/)[0].replace(/\/+$/, "");
         if (!watchUrl) {
             return { server: server || "default", headers: {}, videoSources: [] };
         }
@@ -276,9 +276,9 @@ class Provider {
 
         // Some episodes expose a custom sourcesUrl in the page bootstrap.
         // Prefer it, and use /sources only as the normal fallback.
-        const sourcesMatch = pageHtml.match(/sourcesUrl\\s*:\\s*['"]([^'"]+)['"]/i);
+        const sourcesMatch = pageHtml.match(/sourcesUrl\s*:\s*['"]([^'"]+)['"]/i);
         const rawSourcesUrl = sourcesMatch && sourcesMatch[1]
-            ? sourcesMatch[1].replace(/\\\\\\//g, "/")
+            ? sourcesMatch[1].replace(/\\\//g, "/")
             : `${watchUrl}/sources`;
         const sourcesUrl = this.resolveAgainst(rawSourcesUrl, watchUrl + "/");
 
