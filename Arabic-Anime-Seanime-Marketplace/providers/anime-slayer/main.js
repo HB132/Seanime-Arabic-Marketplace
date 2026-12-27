@@ -141,8 +141,8 @@ class Provider {
         if (!item || typeof item !== "object") return null;
         let href = String(item.href || item.url || "");
         if (!href) return null;
-        try { href = new URL(href, this.mainUrl).toString(); } catch (e) { return null; }
-        const pathMatch = new URL(href).pathname.match(/^\/title\/([^/]+)\/?$/i);
+        href = this.fullEpisodeUrl(href, this.mainUrl + "/");
+        const pathMatch = href.match(/^https?:\/\/[^/]+\/title\/([^/?#]+)\/?$/i);
         if (!pathMatch) return null;
         const slug = decodeURIComponent(pathMatch[1]);
         const title = this.cleanTitle(item.title || item.name || item.anime_name || slug.replace(/-/g, " "));
@@ -219,8 +219,15 @@ class Provider {
     fullEpisodeUrl(value, base) {
         const raw = String(value || "").trim();
         if (!raw) return "";
-        try { return new URL(raw, base || this.mainUrl + "/").toString(); }
-        catch (e) { return ""; }
+        if (/^https?:\/\//i.test(raw)) return raw;
+        if (raw.indexOf("//") === 0) return "https:" + raw;
+        const baseText = String(base || this.mainUrl + "/");
+        const originMatch = baseText.match(/^(https?:\/\/[^/]+)/i);
+        const origin = originMatch ? originMatch[1] : this.mainUrl;
+        if (raw.charAt(0) === "/") return origin + raw;
+        const basePath = baseText.replace(/[?#].*$/, "");
+        const slash = basePath.lastIndexOf("/");
+        return (slash >= 0 ? basePath.slice(0, slash + 1) : origin + "/") + raw;
     }
 
     parseTitleEpisodeArray(html, titlePage) {
@@ -327,14 +334,16 @@ class Provider {
 
     async extractVideos(iframeUrl, episodePage) {
         const iframeHtml = await this.fetchText(iframeUrl, episodePage);
-        const origin = new URL(iframeUrl).origin;
+        const originMatch = String(iframeUrl).match(/^(https?:\/\/[^/]+)/i);
+        const origin = originMatch ? originMatch[1] : this.mainUrl;
         const headers = { "User-Agent": this.userAgent, "Referer": origin + "/" };
         const sources = [];
         const seen = new Set();
         const add = (raw, label, resolution) => {
             let url = String(raw || "").replace(/\\\//g, "/").replace(/&amp;/g, "&").trim();
             if (!url) return;
-            try { url = new URL(url, iframeUrl).toString(); } catch (e) { return; }
+            url = this.fullEpisodeUrl(url, iframeUrl);
+            if (!url) return;
             if (!/^https?:\/\//i.test(url) || seen.has(url)) return;
             if (!/\.(?:m3u8|mp4|webm|mkv)(?:[?#]|$)/i.test(url)) return;
             seen.add(url);
@@ -360,11 +369,12 @@ class Provider {
 
     async findEpisodeServer(episode, server) {
         const raw = String(episode && (episode.url || episode.id) || "");
-        let episodeUrl;
-        try { episodeUrl = new URL(raw); }
-        catch (e) { throw new Error("[AnimeSlayer.to] Invalid episode URL: " + raw); }
-        const hash = episodeUrl.hash.replace(/^#/, "");
-        const path = episodeUrl.pathname;
+        const urlMatch = raw.match(/^(https?:\/\/[^/]+)(\/[^?#]*)(\?[^#]*)?(?:#(.*))?$/i);
+        if (!urlMatch) throw new Error("[AnimeSlayer.to] Invalid episode URL: " + raw);
+        const origin = urlMatch[1];
+        const path = urlMatch[2];
+        const search = urlMatch[3] || "";
+        const hash = urlMatch[4] || "";
         if (!hash) throw new Error("[AnimeSlayer.to] Episode URL has no player token.");
         const segments = path.split("/").filter(Boolean);
         const finalSegment = segments.length ? segments[segments.length - 1] : "";
@@ -372,7 +382,7 @@ class Provider {
         const peValue = pe.length ? pe[pe.length - 1] : "";
         if (!peValue) throw new Error("[AnimeSlayer.to] Could not read player id from episode URL.");
 
-        const episodePage = episodeUrl.origin + path + episodeUrl.search;
+        const episodePage = origin + path + search;
         const playerHtml = await this.fetchText(episodePage, this.mainUrl + "/");
         const getConst = (name) => {
             const re = new RegExp("\\bconst\\s+" + name + "\\s*=\\s*['\"]([^'\"]*)['\"]");
