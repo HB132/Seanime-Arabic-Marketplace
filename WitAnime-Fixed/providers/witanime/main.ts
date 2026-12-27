@@ -288,6 +288,7 @@ class Provider {
         });
 
         if (!manifestRes.ok) {
+            console.warn(`[WitAnime] Sources manifest rejected: HTTP ${manifestRes.status} for ${watchUrl}`);
             return { server: server || "default", headers: {}, videoSources: [] };
         }
 
@@ -320,6 +321,7 @@ class Provider {
         collect(manifest.downloads, false);
 
         if (!servers.length) {
+            console.warn(`[WitAnime] No server tokens returned for ${watchUrl}`);
             return { server: server || "default", headers: {}, videoSources: [] };
         }
 
@@ -366,8 +368,10 @@ class Provider {
     ): Promise<VideoSource[]> {
         const kind = item.isStream ? "stream" : "download";
 
-        // the source call refreshes the session cookies and returns the iframe sandbox rules
-        await this.request(`${BASE_URL}/watch/${kind}-source/${item.token}`, {
+        // Ask the site to prepare this exact server token. The response may
+        // override both the gate path and its referrer policy; these can differ
+        // between episodes/servers, so do not assume one fixed gate URL.
+        const sourceRes = await this.request(`${BASE_URL}/watch/${kind}-source/${item.token}`, {
             method: "POST",
             body: "",
             headers: {
@@ -381,25 +385,52 @@ class Provider {
             },
         });
 
-        // the gate page contains the actual embed
-        const gateUrl = `${BASE_URL}/watch/${kind}-gate/${item.token}`;
+        if (!sourceRes.ok) {
+            console.warn(`[WitAnime] Source request rejected: HTTP ${sourceRes.status} for ${item.label}`);
+            return [];
+        }
 
-        // IMPORTANT: WitAnime opens this gate with no referrer. Sending the
-        // episode URL in a Referer header makes the gate reject the request.
-        // Manual redirect mode lets us capture the external hoster URL instead
-        // of silently following it and losing the redirect target.
+        let sourceConfig: any = {};
+        try {
+            sourceConfig = sourceRes.json() || {};
+        } catch (_error) {
+            // Some site versions return an empty source response. Keep the
+            // historical gate URL as a compatibility fallback.
+        }
+
+        const rawGateUrl = sourceConfig && sourceConfig.gateUrl
+            ? String(sourceConfig.gateUrl)
+            : `/watch/${kind}-gate/${item.token}`;
+        const gateUrl = this.resolveAgainst(rawGateUrl, `${BASE_URL}/`);
+        const referrerPolicy = String(
+            sourceConfig && sourceConfig.referrerPolicy ? sourceConfig.referrerPolicy : "no-referrer",
+        ).toLowerCase();
+
+        // no-referrer remains the default (required by the working Gate Fix),
+        // but the source endpoint can explicitly request an origin referrer.
+        const gateHeaders: Record<string, string> = {
+            Accept:
+                "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+            "Sec-Fetch-Site": "same-origin",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-User": "?1",
+            "Sec-Fetch-Dest": "iframe",
+            "Upgrade-Insecure-Requests": "1",
+        };
+        if (referrerPolicy === "origin") {
+            gateHeaders["Referer"] = `${BASE_URL}/`;
+        }
+
+        // Manual redirect mode lets us capture the external hoster URL.
         const gateRes = await this.request(gateUrl, {
             redirect: "manual",
-            headers: {
-                Accept:
-                    "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-                "Sec-Fetch-Site": "same-origin",
-                "Sec-Fetch-Mode": "navigate",
-                "Sec-Fetch-User": "?1",
-                "Sec-Fetch-Dest": "iframe",
-                "Upgrade-Insecure-Requests": "1",
-            },
+            headers: gateHeaders,
         });
+
+        if (gateRes.status === 429) {
+            console.warn(`[WitAnime] Gate rate-limited this token (HTTP 429): ${item.label}`);
+            return [];
+        }
 
         const location = this.responseHeader(gateRes, "location");
         if (location) {
