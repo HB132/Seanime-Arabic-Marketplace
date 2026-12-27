@@ -8,13 +8,14 @@ This provider targets the website supplied for this integration: https://animesl
 2. Episode discovery reads `const episodes = [...]` when present, supports `episodesData = [...]` player pages, and has a fallback for encoded `/e/<slug>#<token>` links.
 3. Playback fetches the actual `/e/` page, reads page-specific `name`, `san`, `mwsem`, and `bool` constants, performs the two-stage Flare handshake, decrypts the server map, and extracts MP4/HLS URLs from returned player pages.
 
-The provider uses the site's own XOR keys and Flare flow. It is not the older `anslayer.com` Android-app API.
+## Seanime HTTP compatibility
+
+The provider's User-Agent now matches Seanime's Chrome 120 TLS impersonation. If an AnimeSlayer request fails or returns an access challenge, it retries with Seanime's standard HTTP client (without the Cloudflare bypass/Chrome impersonation). HTTP status, response length, and the actual request failure are logged so a rejected promise is no longer opaque.
 
 ## Checks
 
-- JavaScript syntax check passed.
-- Synthetic tests passed for search-result mapping, title-page episode parsing, encoded episode-link parsing, Arabic `شاهد الان` CTA selection, and two-stage mocked playback handshake.
-- Compatibility check confirmed the provider no longer uses `new URL`, `Array.from`, `String.prototype.matchAll`, or `String.prototype.padStart`.
-- Seanime's provider contract and Goja Fetch/LoadDoc bindings were checked against the Seanime source.
+- The original parser and mocked playback tests for 0.3.0 remain applicable to the unchanged parsing and Flare logic.
+- 0.3.1 changes only request compatibility and diagnostics; it does not alter episode parsing or the Flare decryption flow.
+- Seanime's Goja fetch binding was checked directly: it supports the `noCloudflareBypass` request option and exposes response `status` and `text()`.
 
-**Not verified:** live HTTP access to the site's API/Flare services and playback inside the user's Seanime installation. Treat as experimental until the in-app test confirms it.
+**Not verified:** successful live HTTP access from the user's machine or final playback inside the user's Seanime installation.
