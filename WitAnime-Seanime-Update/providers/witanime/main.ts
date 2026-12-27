@@ -518,7 +518,239 @@ class Provider {
         return 10;
     }
 
+
     async findEpisodeServer(episode: EpisodeDetails, server: string): Promise<EpisodeServer> {
+        try {
+            return await this.findEpisodeServerDirect(episode, server);
+        } catch (directError) {
+            const directMessage = String(directError || "unknown direct playback error");
+            if (/rate-limit|HTTP 429/i.test(directMessage)) throw directError;
+            console.error("WitAnime: direct playback failed; trying ChromeDP fallback: " + directMessage);
+            try {
+                return await this.findEpisodeServerWithChrome(episode, server);
+            } catch (browserError) {
+                const browserMessage = String(browserError || "unknown browser fallback error");
+                console.error("WitAnime: ChromeDP fallback failed: " + browserMessage);
+                throw new Error("Direct playback failed (" + directMessage + "). Browser fallback failed (" + browserMessage + ").");
+            }
+        }
+    }
+
+    private async findEpisodeServerWithChrome(episode: EpisodeDetails, server: string): Promise<EpisodeServer> {
+        const watchUrl = this.absolute(episode && episode.url ? episode.url : episode.id);
+        if (!watchUrl) throw new Error("Invalid WitAnime episode URL.");
+        let browser: ChromeBrowser | null = null;
+        let gateStarted = false;
+        let captureMedia = false;
+        let externalHoster = "";
+        const capturedMedia: string[] = [];
+
+        try {
+            browser = await ChromeDP.newBrowser({
+                timeout: 45,
+                userAgent: USER_AGENT,
+                headless: true,
+            });
+
+            browser.listenTarget((event: any) => {
+                if (gateStarted && event && event.method === "Page.frameNavigated") {
+                    const frame = event.params && event.params.frame;
+                    const frameUrl = frame && frame.url ? String(frame.url) : "";
+                    if (frameUrl.indexOf("http") === 0 && !this.isWitAnimeUrl(frameUrl) && !/^https?:\/\/(www\.)?(google|doubleclick|googlesyndication)\./i.test(frameUrl)) {
+                        externalHoster = frameUrl;
+                    }
+                }
+                if (captureMedia && event && event.method === "Network.requestWillBeSent") {
+                    const request = event.params && event.params.request;
+                    const requestUrl = request && request.url ? String(request.url) : "";
+                    if (requestUrl && /\.(?:m3u8|mp4|mkv|webm)(?:[?#]|$)/i.test(requestUrl)) {
+                        if (capturedMedia.indexOf(requestUrl) < 0) capturedMedia.push(requestUrl);
+                    }
+                }
+            });
+
+            await browser.executeCDP("Page.enable", {});
+            await browser.executeCDP("Network.enable", {});
+            await browser.navigate(watchUrl);
+            await browser.sleep(1200);
+
+            const pageScript = "(() => {" +
+                "const status = document.documentElement && document.documentElement.dataset ? document.documentElement.dataset.status : '';" +
+                "if (status) return JSON.stringify({ error: 'WitAnime refused the episode page (' + status + ')' });" +
+                "const player = document.querySelector('[x-data^=\\"watchPlayer(\\"]');" +
+                "if (!player || !window.Alpine || !player._x_dataStack) return '';" +
+                "const data = window.Alpine.$data(player);" +
+                "if (!data.sourcesLoaded) return '';" +
+                "if (data.sourcesError) return JSON.stringify({ error: 'WitAnime refused the server list in the browser' });" +
+                "const csrf = document.querySelector('meta[name=\\"csrf-token\\"]');" +
+                "return JSON.stringify({ manifest: { players: data.players || {}, downloads: data.downloads || {} }, csrf: csrf ? (csrf.content || '') : '' });" +
+                "})()";
+
+            let pageInfo: any = null;
+            for (let i = 0; i < 120; i++) {
+                const raw = await browser.evaluate(pageScript);
+                if (raw) {
+                    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+                    if (parsed && parsed.error) throw new Error(String(parsed.error));
+                    if (parsed && parsed.manifest && parsed.csrf) {
+                        pageInfo = parsed;
+                        break;
+                    }
+                }
+                await browser.sleep(250);
+            }
+            if (!pageInfo) {
+                throw new Error("Chrome could not read WitAnime's player data. Check that Seanime's ChromeDP support and Google Chrome are available.");
+            }
+
+            let sources = this.collectSources(pageInfo.manifest);
+            sources.sort((a, b) => {
+                const aDub = a.version === "dub" ? 1 : 0;
+                const bDub = b.version === "dub" ? 1 : 0;
+                const aLang = a.lang === "jp" ? 0 : 1;
+                const bLang = b.lang === "jp" ? 0 : 1;
+                const aDownload = a.isDownload ? 1 : 0;
+                const bDownload = b.isDownload ? 1 : 0;
+                return aDownload - bDownload ||
+                    this.serverPriority(a.label) - this.serverPriority(b.label) ||
+                    aDub - bDub || aLang - bLang;
+            });
+
+            const requested = String(server || "default").toLowerCase();
+            if (requested === "default") {
+                const preferred = sources.find((item) => !item.isDownload) || sources[0];
+                sources = preferred ? [preferred] : [];
+            } else {
+                const matching = sources.filter((item) => {
+                    const label = item.label.toLowerCase();
+                    if (requested === "videa") return label === "videa";
+                    if (requested === "videas") return label === "videas";
+                    return label.indexOf(requested) >= 0;
+                });
+                sources = matching.length ? [matching[0]] : [];
+            }
+            const source = sources[0];
+            if (!source) throw new Error("Chrome loaded the episode page, but WitAnime returned no supported server.");
+
+            const kind = source.isDownload ? "download" : "stream";
+            const unlockUrl = BASE_URL + "/watch/" + kind + "-source/" + source.token;
+            const gateUrl = BASE_URL + "/watch/" + kind + "-gate/" + source.token;
+            gateStarted = true;
+            const unlockScript = "(function() {" +
+                "window.__witGateStatus = 'pending';" +
+                "fetch(" + JSON.stringify(unlockUrl) + ", { method: 'POST', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': " + JSON.stringify(pageInfo.csrf) + " } })" +
+                ".then(function(response) {" +
+                "if (!response.ok) { window.__witGateStatus = 'error:' + response.status; return; }" +
+                (source.isDownload
+                    ? "window.__witGateStatus = 'opened'; window.location.href = " + JSON.stringify(gateUrl) + ";"
+                    : "var frame = document.createElement('iframe'); frame.id = '__wit_gate_frame'; frame.referrerPolicy = 'no-referrer'; frame.src = " + JSON.stringify(gateUrl) + "; document.body.appendChild(frame); window.__witGateStatus = 'opened';") +
+                "}).catch(function(error) { window.__witGateStatus = 'error:' + error.message; });" +
+                "return 'started';" +
+                "})()";
+            await browser.evaluate(unlockScript);
+
+            let gateError = "";
+            for (let i = 0; i < 120 && !externalHoster; i++) {
+                const raw = await browser.evaluate("JSON.stringify({ status: window.__witGateStatus || '' })");
+                if (raw) {
+                    const state = typeof raw === "string" ? JSON.parse(raw) : raw;
+                    const status = state && state.status ? String(state.status) : "";
+                    if (status.indexOf("error:") === 0) {
+                        gateError = status.substring(6);
+                        break;
+                    }
+                }
+                await browser.sleep(250);
+            }
+            if (!externalHoster) {
+                throw new Error(gateError
+                    ? "WitAnime rejected the server unlock (" + gateError + ")."
+                    : "WitAnime did not redirect the server gate to a video host.");
+            }
+
+            let resolved: ResolvedVideo[] = [];
+            try {
+                resolved = await this.resolveEmbed(externalHoster, watchUrl, 0);
+            } catch (error) {
+                console.error("WitAnime: direct host extractor failed after ChromeDP redirect: " + String(error));
+            }
+
+            if (!resolved.length && !this.isDirectVideo(externalHoster)) {
+                captureMedia = true;
+                const candidates: string[] = [externalHoster];
+                await browser.navigate(externalHoster);
+                await browser.sleep(6500);
+
+                for (let attempt = 0; attempt < 3; attempt++) {
+                    const mediaScript = "(() => {" +
+                        "const urls = [];" +
+                        "document.querySelectorAll('video, source').forEach(function(element) { const value = element.currentSrc || element.src || element.getAttribute('src') || ''; if (value) urls.push(value); });" +
+                        "performance.getEntriesByType('resource').forEach(function(entry) { if (entry && entry.name) urls.push(entry.name); });" +
+                        "const frames = Array.from(document.querySelectorAll('iframe[src]')).map(function(frame) { return frame.src; });" +
+                        "return JSON.stringify({ urls: Array.from(new Set(urls)), frames: frames });" +
+                        "})()";
+                    const raw = await browser.evaluate(mediaScript);
+                    const data = raw ? (typeof raw === "string" ? JSON.parse(raw) : raw) : {};
+                    const urls = (data && Array.isArray(data.urls) ? data.urls : []).concat(capturedMedia);
+                    const mediaSeen = new Set<string>();
+                    for (const candidate of urls) {
+                        const mediaUrl = this.normalizeMediaUrl(String(candidate || ""));
+                        if (this.isDirectVideo(mediaUrl) && !mediaSeen.has(mediaUrl)) {
+                            mediaSeen.add(mediaUrl);
+                            resolved.push({
+                                url: mediaUrl,
+                                type: this.inferVideoType(mediaUrl),
+                                quality: this.inferQuality(mediaUrl),
+                                subtitles: [],
+                            });
+                        }
+                    }
+                    if (resolved.length) break;
+
+                    const frameUrls = data && Array.isArray(data.frames) ? data.frames : [];
+                    const nextFrame = frameUrls.find((value: string) =>
+                        /^https?:\/\//i.test(String(value || "")) &&
+                        !this.isWitAnimeUrl(String(value)) &&
+                        candidates.indexOf(String(value)) < 0
+                    );
+                    if (!nextFrame || attempt === 2) break;
+                    candidates.push(String(nextFrame));
+                    await browser.navigate(String(nextFrame));
+                    await browser.sleep(5000);
+                }
+            }
+
+            if (!resolved.length) {
+                throw new Error("The browser reached " + externalHoster + " but could not find a direct MP4 or HLS stream on that host.");
+            }
+
+            const videoSources: VideoSource[] = resolved.map((video) => ({
+                url: video.url,
+                type: video.type,
+                quality: video.quality,
+                label: source.label + " - " + source.quality,
+                subtitles: video.subtitles || [],
+            } as VideoSource));
+
+            return {
+                server: server || "default",
+                headers: { "User-Agent": USER_AGENT, "Referer": externalHoster },
+                videoSources,
+            };
+        } catch (error) {
+            const message = String(error || "unknown browser error");
+            if (/ChromeDP|Chrome could|browser/i.test(message)) {
+                throw new Error("ChromeDP fallback: " + message);
+            }
+            throw error;
+        } finally {
+            if (browser) {
+                try { await browser.close(); } catch (_error) {}
+            }
+        }
+    }
+
+    private async findEpisodeServerDirect(episode: EpisodeDetails, server: string): Promise<EpisodeServer> {
         const watchUrl = this.absolute(episode && episode.url ? episode.url : episode.id);
         if (!watchUrl) throw new Error("Invalid WitAnime episode URL.");
 
