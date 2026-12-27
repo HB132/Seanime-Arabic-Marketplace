@@ -1,9 +1,11 @@
 # AnimeWitcher for Seanime
 
-Upstream version 1.5.0; original author Abodabodd.
+Version 2.0.0 uses AnimeWitcher's current app backend instead of scraping the obsolete Vidtube website.
 
-Source: https://github.com/gcoderp/seanime-extensions/tree/main/src/onlinestream-provider/animewitcher
+- Search: Algolia `series` index.
+- Latest page: Algolia `recent` index.
+- Episodes: Firestore `anime_list/{id}/episodes_summery/summery`.
+- Playback servers: Firestore `servers2/all_servers` with a `servers` fallback.
+- Server link resolution supports the current server metadata and generic Seanime extractors.
 
-Compatibility alias `getEpisodeServers()` is included alongside `getSettings()`.
-
-**Validation:** upstream conversion is marked NEEDS_REVIEW. Not tested on the user's Seanime installation.
+Playback extraction still depends on the server host and must be verified in the user's Seanime installation.
