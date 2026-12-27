@@ -1,7 +1,7 @@
 {
   "id": "witanime-volt-fixed",
   "name": "WitAnime (Gate Fix)",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Fixed/providers/witanime/manifest.json",
   "language": "typescript",
   "type": "onlinestream-provider",
