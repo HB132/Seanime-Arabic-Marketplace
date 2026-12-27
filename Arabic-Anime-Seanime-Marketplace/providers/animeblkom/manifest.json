@@ -1,7 +1,7 @@
 {
   "id": "animeblkom-hb132",
   "name": "AnimeBlkom",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animeblkom/manifest.json",
   "language": "javascript",
   "type": "onlinestream-provider",
@@ -13,5 +13,5 @@
   "lang": "ar",
   "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animeblkom/main.js",
   "isDevelopment": false,
-  "notes": "0.1.0: first Seanime port based on the published AniYomi AnimeBlkom selectors and server handling. Local syntax and fixture checks only; playback in Seanime has not yet been confirmed."
+  "notes": "0.1.1: preserves the correct episode-page Referer for external player hosts, uses integer episode numbering for Seanime, and hardens nested iframe discovery. Based on published AniYomi selectors. Live Seanime playback remains unverified."
 }
