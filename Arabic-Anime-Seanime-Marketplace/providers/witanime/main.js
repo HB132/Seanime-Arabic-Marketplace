@@ -627,7 +627,10 @@ class Provider {
         let registry = null, configs = null;
         try { registry = JSON.parse(witB64Text(zt && zt[1])); } catch (_) {}
         try { configs = JSON.parse(witB64Text(zv && zv[1])); } catch (_) {}
-        const mParts = [1, 2, 3, 4].map(n => new RegExp("_m" + n + "\\s*=\\s*[\\"']([^\\"']+)[\\"']").exec(html)?.[1] || "");
+        const mParts = [1, 2, 3, 4].map(n => {
+            const match = html.match(new RegExp("_m" + n + "\\s*=\\s*(['\"])(.*?)\\1"));
+            return match ? match[2] : "";
+        });
         const frameworkHash = mParts.every(Boolean) ? mParts.join("") : "9933bd27-92ea-4ee9-807d-e612029d6318";
         const links = [], seen = new Set();
         const addLink = link => {
