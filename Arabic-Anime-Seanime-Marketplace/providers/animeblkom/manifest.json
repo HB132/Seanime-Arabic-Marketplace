@@ -1,0 +1,17 @@
+{
+  "id": "animeblkom-hb132",
+  "name": "AnimeBlkom",
+  "version": "0.1.0",
+  "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animeblkom/manifest.json",
+  "language": "javascript",
+  "type": "onlinestream-provider",
+  "description": "Arabic AnimeBlkom provider for Seanime with mirror fallback, episode parsing and MP4/HLS extraction.",
+  "author": "HB132",
+  "icon": "https://animeblkom.net/favicon.ico",
+  "website": "https://animeblkom.net/",
+  "readme": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animeblkom/README.md",
+  "lang": "ar",
+  "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animeblkom/main.js",
+  "isDevelopment": false,
+  "notes": "0.1.0: first Seanime port based on the published AniYomi AnimeBlkom selectors and server handling. Local syntax and fixture checks only; playback in Seanime has not yet been confirmed."
+}
