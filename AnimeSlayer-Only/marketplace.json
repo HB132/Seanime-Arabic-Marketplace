@@ -1,5 +1,33 @@
 [
   {
+    "id": "anime4up",
+    "name": "Anime4up",
+    "version": "1.4.0",
+    "author": "Abodabodd",
+    "description": "Automatically converted Cloudstream Anime4up extension",
+    "type": "onlinestream-provider",
+    "language": "javascript",
+    "lang": "ar",
+    "icon": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTkVDfHjqUpRyrWJjW8wUHH87BhSO6B9uxI-B80sAy_AQ&s=10",
+    "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime4up/manifest.json",
+    "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime4up/main.js",
+    "website": "https://github.com/gcoderp/seanime-extensions/tree/main/src/onlinestream-provider/anime4up"
+  },
+  {
+    "id": "animerco",
+    "name": "Animerco",
+    "version": "1.4.0",
+    "author": "Abodabodd",
+    "description": "Automatically converted Cloudstream Animerco extension",
+    "type": "onlinestream-provider",
+    "language": "javascript",
+    "lang": "ar",
+    "icon": "https://raw.githubusercontent.com/Abodabodd/Oldarabrepo/refs/heads/main/img/file_0000000042f861f49090744dc097ee2f.png",
+    "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animerco/manifest.json",
+    "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animerco/main.js",
+    "website": "https://github.com/gcoderp/seanime-extensions/tree/main/src/onlinestream-provider/animerco"
+  },
+  {
     "id": "anime-slayer-hb132",
     "name": "AnimeSlayer",
     "version": "0.3.2",
@@ -12,5 +40,19 @@
     "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-slayer/manifest.json",
     "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-slayer/main.js",
     "website": "https://animeslayer.to/ios"
+  },
+  {
+    "id": "animeblkom-hb132",
+    "name": "AnimeBlkom",
+    "version": "0.1.0",
+    "author": "HB132",
+    "description": "Arabic AnimeBlkom provider for Seanime with mirror fallback, episode parsing and MP4/HLS extraction.",
+    "type": "onlinestream-provider",
+    "language": "javascript",
+    "lang": "ar",
+    "icon": "https://animeblkom.net/favicon.ico",
+    "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animeblkom/manifest.json",
+    "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animeblkom/main.js",
+    "website": "https://animeblkom.net/"
   }
 ]
