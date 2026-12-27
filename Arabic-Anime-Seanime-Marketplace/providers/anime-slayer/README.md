@@ -1,12 +1,20 @@
 # AnimeSlayer.to for Seanime
 
-This provider targets the website supplied for this integration:
+This provider targets the website supplied for this integration: https://animeslayer.to/ios
 
-- Website: https://animeslayer.to/ios
-- Search: the site's `/api/search.php` endpoint, with an HTML-search fallback.
-- Episodes: title-page `episodes` data decoded with the site's XOR/Base64 link format; it also supports the `episodesData` player-page format.
-- Playback: follows the page-specific Flare handshake, decrypts the returned server map, then reads direct MP4/HLS sources from the selected server pages.
+## Data flow
 
-This is a separate implementation from the legacy `anslayer.com` Android-app API.
+1. Search uses the site's `/api/search.php?q=` endpoint, then falls back to its HTML search page and decodes XOR/Base64 `data-href` values.
+2. Episode discovery reads `const episodes = [...]` when present, supports `episodesData = [...]` player pages, and has a fallback for encoded `/e/<slug>#<token>` links.
+3. Playback fetches the actual `/e/` page, reads page-specific `name`, `san`, `mwsem`, and `bool` constants, performs the two-stage Flare handshake, decrypts the server map, and extracts MP4/HLS URLs from returned player pages.
 
-Validation performed: JavaScript syntax check, synthetic episode-link decoding/parsing, and a mocked player-server handshake. Live HTTP requests to the website and playback inside Seanime have **not** been verified, so this should still be treated as experimental until tested in the app.
+The provider uses the site's own XOR keys and Flare flow. It is not the older `anslayer.com` Android-app API.
+
+## Checks
+
+- JavaScript syntax check passed.
+- Synthetic tests passed for search-result mapping, title-page episode parsing, encoded episode-link parsing, Arabic `شاهد الان` CTA selection, and two-stage mocked playback handshake.
+- Compatibility check confirmed the provider no longer uses `new URL`, `Array.from`, `String.prototype.matchAll`, or `String.prototype.padStart`.
+- Seanime's provider contract and Goja Fetch/LoadDoc bindings were checked against the Seanime source.
+
+**Not verified:** live HTTP access to the site's API/Flare services and playback inside the user's Seanime installation. Treat as experimental until the in-app test confirms it.
