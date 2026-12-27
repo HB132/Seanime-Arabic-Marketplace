@@ -86,9 +86,9 @@
   {
     "id": "witanime",
     "name": "Witanime",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "author": "Abodabodd",
-    "description": "Automatically converted Cloudstream Witanime extension",
+    "description": "WitAnime Arabic provider rebuilt with episode and server decoding.",
     "type": "onlinestream-provider",
     "language": "javascript",
     "lang": "ar",
