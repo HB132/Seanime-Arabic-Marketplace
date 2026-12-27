@@ -254,7 +254,10 @@ class Provider {
         episode: EpisodeDetails,
         server: string,
     ): Promise<EpisodeServer> {
-        const watchUrl = this.absolute(episode && episode.url ? episode.url : episode.id);
+        // Episode cards may append tracking/query fragments. The actual watch
+        // route is the clean path; upstream removes these before requesting it.
+        const rawWatchUrl = this.absolute(episode && episode.url ? episode.url : episode.id);
+        const watchUrl = rawWatchUrl.split(/[?#]/)[0].replace(/\\/+$/, "");
         if (!watchUrl) {
             return { server: server || "default", headers: {}, videoSources: [] };
         }
@@ -267,13 +270,23 @@ class Provider {
         const pageHtml: string = pageRes.text();
         const $page = LoadDoc(pageHtml);
         const csrfMeta = $page("meta[name='csrf-token']").first();
-        const csrf = csrfMeta && csrfMeta.length ? csrfMeta.attr("content") : undefined;
+        const csrfFromMeta = csrfMeta && csrfMeta.length ? csrfMeta.attr("content") : undefined;
+        const csrfFromData = (pageHtml.match(/data-csrf=['"]([^'"]+)['"]/i) || [])[1];
+        const csrf = csrfFromMeta || csrfFromData || undefined;
+
+        // Some episodes expose a custom sourcesUrl in the page bootstrap.
+        // Prefer it, and use /sources only as the normal fallback.
+        const sourcesMatch = pageHtml.match(/sourcesUrl\\s*:\\s*['"]([^'"]+)['"]/i);
+        const rawSourcesUrl = sourcesMatch && sourcesMatch[1]
+            ? sourcesMatch[1].replace(/\\\\\\//g, "/")
+            : `${watchUrl}/sources`;
+        const sourcesUrl = this.resolveAgainst(rawSourcesUrl, watchUrl + "/");
 
         // 2) the site waits ~1.3s before asking for the source manifest
         this.sleep(1400);
 
         // 3) source manifest
-        const manifestRes = await this.request(`${watchUrl}/sources`, {
+        const manifestRes = await this.request(sourcesUrl, {
             method: "POST",
             body: "",
             headers: {
