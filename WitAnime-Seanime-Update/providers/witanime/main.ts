@@ -355,6 +355,10 @@ class Provider {
     // ----------------------------------------------------------- source list
 
     private async fetchSourceManifest(watchUrl: string): Promise<{ manifest: any; csrf: string }> {
+        const cached = this.sourceManifestCache[watchUrl];
+        if (cached && Date.now() - cached.timestamp < 45000) {
+            return { manifest: cached.manifest, csrf: cached.csrf };
+        }
         const page = await this.request(watchUrl, { referer: BASE_URL + "/" });
         if (!page.ok) throw this.statusError("episode page", page);
         const html = page.text();
@@ -391,6 +395,7 @@ class Provider {
         } catch (_error) {
             throw new Error("WitAnime returned an unreadable source manifest.");
         }
+        this.sourceManifestCache[watchUrl] = { manifest, csrf, timestamp: Date.now() };
         return { manifest, csrf };
     }
 
