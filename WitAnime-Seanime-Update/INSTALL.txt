@@ -1,6 +1,6 @@
-WitAnime Seanime update - version 1.1.5
+WitAnime Seanime update - version 1.1.6
 
-This version adds a ChromeDP browser fallback for episode playback when WitAnime refuses direct HTTP requests.
+This version adds a ChromeDP browser fallback and fixes TypeScript string escaping for episode playback when WitAnime refuses direct HTTP requests.
 
 Marketplace:
 https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Seanime-Update/marketplace.json
