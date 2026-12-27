@@ -577,12 +577,12 @@ class Provider {
             const pageScript = "(() => {" +
                 "const status = document.documentElement && document.documentElement.dataset ? document.documentElement.dataset.status : '';" +
                 "if (status) return JSON.stringify({ error: 'WitAnime refused the episode page (' + status + ')' });" +
-                "const player = document.querySelector('[x-data^=\\"watchPlayer(\\"]');" +
+                "const player = document.querySelector('[x-data^=\"watchPlayer(\"]');" +
                 "if (!player || !window.Alpine || !player._x_dataStack) return '';" +
                 "const data = window.Alpine.$data(player);" +
                 "if (!data.sourcesLoaded) return '';" +
                 "if (data.sourcesError) return JSON.stringify({ error: 'WitAnime refused the server list in the browser' });" +
-                "const csrf = document.querySelector('meta[name=\\"csrf-token\\"]');" +
+                "const csrf = document.querySelector('meta[name=\"csrf-token\"]');" +
                 "return JSON.stringify({ manifest: { players: data.players || {}, downloads: data.downloads || {} }, csrf: csrf ? (csrf.content || '') : '' });" +
                 "})()";
 
