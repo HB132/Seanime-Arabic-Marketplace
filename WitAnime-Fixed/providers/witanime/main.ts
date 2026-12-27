@@ -473,6 +473,15 @@ class Provider {
         embedUrl: string,
         referer: string,
     ): Promise<Array<{ url: string; type: VideoSourceType; quality: string; subtitles: VideoSubtitle[] }>> {
+        // A gate may redirect straight to a media file or HLS playlist.
+        // Return it as-is rather than downloading the entire video as text.
+        if (/\.m3u8(?:$|[?#])/i.test(embedUrl)) {
+            return [{ url: embedUrl, type: "m3u8", quality: "HD", subtitles: [] }];
+        }
+        if (/\.(?:mp4|webm|mkv)(?:$|[?#])/i.test(embedUrl)) {
+            return [{ url: embedUrl, type: "mp4", quality: "HD", subtitles: [] }];
+        }
+
         const res = await this.request(embedUrl, { referer: referer });
         if (!res.ok) return [];
 
@@ -481,7 +490,10 @@ class Provider {
 
         const push = (raw: string, quality: string) => {
             if (!raw) return;
-            const url = raw.replace(/\\\//g, "/").replace(/^&amp;/, "&");
+            const url = this.resolveAgainst(
+                raw.replace(/\\\//g, "/").replace(/^&amp;/, "&"),
+                embedUrl,
+            );
             if (!/^https?:\/\//i.test(url)) return;
             if (url.indexOf(".m3u8") >= 0) {
                 out.push({ url, type: "m3u8", quality: quality || "HD", subtitles: [] });
