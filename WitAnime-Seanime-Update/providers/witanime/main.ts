@@ -44,7 +44,7 @@ class Provider {
 
     getSettings(): Settings {
         return {
-            episodeServers: ["default", "Videa", "Yonaplay", "Hgcloud", "Mp4upload", "Mega", "Uqload"],
+            episodeServers: ["default", "Videa", "Videas", "Dotplay", "Yonaplay", "Hgcloud", "Mp4upload", "Mega", "Uqload"],
             supportsDub: true,
         };
     }
@@ -569,6 +569,14 @@ class Provider {
             const special = await this.resolveVidea(url);
             if (special.length) return special;
         }
+        if (host.indexOf("videas.") >= 0) {
+            const special = await this.resolveVideas(url);
+            if (special.length) return special;
+        }
+        if (host.indexOf("dotplay") >= 0) {
+            const special = await this.resolveDotplay(url);
+            if (special.length) return special;
+        }
         if (host.indexOf("my.mail.ru") >= 0 || host.indexOf("mail.ru") >= 0) {
             const special = await this.resolveMailRu(url);
             if (special.length) return special;
@@ -652,54 +660,167 @@ class Provider {
 
     /** Videa.hu player: decode its nonce-based XML response. */
     private async resolveVidea(embedUrl: string): Promise<ResolvedVideo[]> {
+        let playerUrl = embedUrl;
+        let playerHtml = "";
         const page = await this.request(embedUrl, { referer: BASE_URL + "/" });
         if (!page.ok) return [];
-        const html = page.text();
-        const nonceMatch = html.match(/_xt\s*=\s*['"]([^'"]+)['"]/);
-        if (!nonceMatch) return [];
+        playerHtml = page.text();
+
+        if (!/\/player(?:\?|\/|$)/i.test(embedUrl)) {
+            const frame = this.pageDoc(playerHtml)("iframe[src]").first();
+            const src = frame && frame.length ? frame.attr("src") || "" : "";
+            if (!src) return [];
+            playerUrl = this.absolute(src, embedUrl);
+            const playerPage = await this.request(playerUrl, { referer: embedUrl });
+            if (!playerPage.ok) return [];
+            playerHtml = playerPage.text();
+        }
+
+        const nonceMatch = playerHtml.match(/_xt\\s*=\\s*["']([^"']+)["']/i);
+        if (!nonceMatch || nonceMatch[1].length < 64) return [];
         const nonce = nonceMatch[1];
-        const first = nonce.substring(0, 32).padEnd(32, "a");
-        const rest = nonce.substring(32);
+        const left = nonce.substring(0, 32);
+        const right = nonce.substring(32);
+        if (!right.length) return [];
+
+        // The nonce maps each character through the static key. The index wraps around;
+        // clamping it (as the previous implementation did) corrupts the decryption key.
         let extracted = "";
         for (let i = 0; i < 32; i++) {
-            const idx = VIDEA_STUPID_KEY.indexOf(first.charAt(i));
-            const sourceIndex = i - ((idx < 0 ? 0 : idx) - 31);
-            const safe = rest.length ? Math.max(0, Math.min(rest.length - 1, sourceIndex)) : 0;
-            extracted += rest.charAt(safe) || "a";
+            const keyIndex = VIDEA_STUPID_KEY.indexOf(left.charAt(i));
+            const sourceIndex = i - (keyIndex - 31);
+            const wrappedIndex = ((sourceIndex % right.length) + right.length) % right.length;
+            extracted += right.charAt(wrappedIndex);
         }
+
         const seed = this.randomAlphaNumeric(8);
-        const paramT = extracted.substring(0, 16).padEnd(16, "0");
+        const paramT = extracted.substring(0, 16);
         const keyPart = extracted.substring(16);
-        const videoIdMatch = embedUrl.match(/[?&]v=([^&]+)/);
+        const videoIdMatch = playerUrl.match(/[?&](?:v|f)=([^&]+)/i);
         if (!videoIdMatch) return [];
-        const xml = await this.request(
-            `https://videa.hu/player/xml?platform=desktop&_s=${seed}&_t=${paramT}&v=${videoIdMatch[1]}`,
-            { referer: embedUrl, headers: { "Origin": "https://videa.hu", "Accept": "application/xml,text/xml,*/*" } },
-        );
+        const idParam = playerUrl.match(/[?&]v=/i) ? "v" : "f";
+        const xmlUrl = "https://videa.hu/player/xml?platform=desktop&_s=" +
+            encodeURIComponent(seed) + "&_t=" + encodeURIComponent(paramT) +
+            "&" + idParam + "=" + encodeURIComponent(videoIdMatch[1]);
+
+        const xml = await this.request(xmlUrl, {
+            referer: playerUrl,
+            headers: { "Origin": "https://videa.hu", "Accept": "application/xml,text/xml,*/*" },
+        });
         if (!xml.ok) return [];
+
         let body = xml.text();
         const xs = this.responseHeader(xml, "x-videa-xs");
-        if (body.trim().indexOf("<?xml") !== 0) {
+        if (body.trim().indexOf("<?xml") !== 0 && body.trim().indexOf("<") !== 0) {
+            if (!xs) return [];
             try {
                 body = this.rc4(this.base64Bytes(body.trim()), keyPart + seed + xs);
             } catch (_error) {
                 return [];
             }
         }
+
         const $xml = this.pageDoc(body);
         const out: ResolvedVideo[] = [];
         $xml("video_source").each((_index: number, el: any) => {
-            const quality = el.attr("name") || "auto";
+            const qualityName = el.attr("name") || "auto";
             const expiry = el.attr("exp") || "";
             let mediaUrl = this.textOf(el);
-            if (mediaUrl && mediaUrl.indexOf("http") !== 0) mediaUrl = "https:" + mediaUrl;
-            const hash = this.textOf($xml(`hash_value_${quality}`).first());
-            if (hash) mediaUrl += `?md5=${hash}&expires=${expiry}`;
+            if (mediaUrl && mediaUrl.indexOf("http") !== 0) mediaUrl = mediaUrl.startsWith("//") ? "https:" + mediaUrl : "https:" + mediaUrl;
             if (mediaUrl) {
-                out.push({ url: mediaUrl, type: this.inferVideoType(mediaUrl), quality: this.inferQuality(quality), subtitles: [] });
+                const hash = this.textOf($xml("hash_value_" + qualityName).first());
+                if (hash && expiry) mediaUrl += (mediaUrl.indexOf("?") >= 0 ? "&" : "?") + "md5=" + hash + "&expires=" + expiry;
+                out.push({ url: mediaUrl, type: "mp4", quality: this.inferQuality(qualityName), subtitles: [] });
             }
         });
         return out;
+    }
+
+    /** Videas exposes an HLS URL through its visitor API. */
+    private async resolveVideas(embedUrl: string): Promise<ResolvedVideo[]> {
+        const hostMatch = embedUrl.match(/^(https?:\\/\\/[^/]+)/i);
+        if (!hostMatch) return [];
+        const origin = hostMatch[1];
+        const id = (embedUrl.split("#")[0].split("?")[0].replace(/\\/+$/, "").split("/").pop() || "");
+        if (!id) return [];
+
+        const apiHeaders = {
+            "Accept": "application/json",
+            "Referer": embedUrl,
+            "Origin": origin,
+            "Content-Type": "application/json",
+        };
+        const infoRes = await this.request(origin + "/api/visitor/embed/" + encodeURIComponent(id) + "/", {
+            referer: embedUrl, headers: apiHeaders,
+        });
+        if (!infoRes.ok) return [];
+
+        let info: any;
+        try { info = JSON.parse(infoRes.text()); } catch (_error) { return []; }
+        const assetId = info && info.items && info.items[0] && info.items[0].asset
+            ? info.items[0].asset.uid : (info ? info.uid : "");
+        const playbackToken = info ? info.playback_token : "";
+        if (!assetId || !playbackToken) return [];
+
+        const playbackRes = await this.request(origin + "/api/visitor/playback/info/", {
+            method: "POST",
+            body: JSON.stringify({
+                asset_id: assetId,
+                playback_token: playbackToken,
+                session_id: info.session_id || null,
+            }),
+            referer: embedUrl,
+            headers: apiHeaders,
+        });
+        if (!playbackRes.ok) return [];
+
+        let playback: any;
+        try { playback = JSON.parse(playbackRes.text()); } catch (_error) { return []; }
+        const rawPlaylist = playback && playback.hls_url ? playback.hls_url.url : "";
+        if (!rawPlaylist) return [];
+        const playlistUrl = this.absolute(rawPlaylist, origin + "/");
+        return [{
+            url: playlistUrl,
+            type: "m3u8",
+            quality: "auto",
+            subtitles: [],
+        }];
+    }
+
+    /** Dotplay stores its media URL as base64 in a small JSON endpoint. */
+    private async resolveDotplay(embedUrl: string): Promise<ResolvedVideo[]> {
+        const hostMatch = embedUrl.match(/^(https?:\\/\\/[^/]+)/i);
+        if (!hostMatch) return [];
+        const origin = hostMatch[1];
+        const path = embedUrl.split("#")[0].split("?")[0].replace(/\\/+$/, "");
+        const code = path.substring(path.lastIndexOf("/") + 1);
+        if (!code) return [];
+
+        const response = await this.request(origin + "/api.php?code=" + encodeURIComponent(code), {
+            referer: embedUrl,
+            headers: { "Accept": "application/json" },
+        });
+        if (!response.ok) return [];
+
+        let data: any;
+        try { data = JSON.parse(response.text()); } catch (_error) { return []; }
+        const encoded = data && data.video_url ? String(data.video_url) : "";
+        if (!encoded) return [];
+
+        let decoded = "";
+        try {
+            decoded = this.base64Bytes(encoded).map((byte) => String.fromCharCode(byte)).join("");
+        } catch (_error) {
+            return [];
+        }
+        const mediaUrl = decoded.split("|")[0].trim();
+        if (!/^https?:\\/\\//i.test(mediaUrl)) return [];
+        return [{
+            url: mediaUrl,
+            type: this.inferVideoType(mediaUrl),
+            quality: this.inferQuality(mediaUrl),
+            subtitles: [],
+        }];
     }
 
     private async resolveMailRu(embedUrl: string): Promise<ResolvedVideo[]> {
