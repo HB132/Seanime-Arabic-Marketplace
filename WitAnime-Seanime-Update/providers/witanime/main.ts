@@ -44,7 +44,7 @@ class Provider {
 
     getSettings(): Settings {
         return {
-            episodeServers: ["default", "Videa", "Videas", "Dotplay", "Yonaplay", "Hgcloud", "Mp4upload", "Mega", "Uqload"],
+            episodeServers: ["default", "Videa", "Videas", "Dotplay", "Yonaplay", "Hgcloud", "Mp4upload", "Mega", "Uqload", "Gofile", "Workupload", "Dood", "Okru"],
             supportsDub: true,
         };
     }
@@ -676,15 +676,14 @@ class Provider {
             playerHtml = playerPage.text();
         }
 
-        const nonceMatch = playerHtml.match(/_xt\\s*=\\s*["']([^"']+)["']/i);
+        const nonceMatch = playerHtml.match(/_xt\s*=\s*["']([^"']+)["']/i);
         if (!nonceMatch || nonceMatch[1].length < 64) return [];
         const nonce = nonceMatch[1];
         const left = nonce.substring(0, 32);
         const right = nonce.substring(32);
         if (!right.length) return [];
 
-        // The nonce maps each character through the static key. The index wraps around;
-        // clamping it (as the previous implementation did) corrupts the decryption key.
+        // The nonce index wraps around. Clamping it corrupts the decryption key.
         let extracted = "";
         for (let i = 0; i < 32; i++) {
             const keyIndex = VIDEA_STUPID_KEY.indexOf(left.charAt(i));
@@ -696,12 +695,11 @@ class Provider {
         const seed = this.randomAlphaNumeric(8);
         const paramT = extracted.substring(0, 16);
         const keyPart = extracted.substring(16);
-        const videoIdMatch = playerUrl.match(/[?&](?:v|f)=([^&]+)/i);
-        if (!videoIdMatch) return [];
-        const idParam = playerUrl.match(/[?&]v=/i) ? "v" : "f";
+        const idMatch = playerUrl.match(/[?&](v|f)=([^&]+)/i);
+        if (!idMatch) return [];
         const xmlUrl = "https://videa.hu/player/xml?platform=desktop&_s=" +
             encodeURIComponent(seed) + "&_t=" + encodeURIComponent(paramT) +
-            "&" + idParam + "=" + encodeURIComponent(videoIdMatch[1]);
+            "&" + idMatch[1] + "=" + encodeURIComponent(idMatch[2]);
 
         const xml = await this.request(xmlUrl, {
             referer: playerUrl,
@@ -711,7 +709,7 @@ class Provider {
 
         let body = xml.text();
         const xs = this.responseHeader(xml, "x-videa-xs");
-        if (body.trim().indexOf("<?xml") !== 0 && body.trim().indexOf("<") !== 0) {
+        if (body.trim().indexOf("<") !== 0) {
             if (!xs) return [];
             try {
                 body = this.rc4(this.base64Bytes(body.trim()), keyPart + seed + xs);
@@ -726,23 +724,23 @@ class Provider {
             const qualityName = el.attr("name") || "auto";
             const expiry = el.attr("exp") || "";
             let mediaUrl = this.textOf(el);
-            if (mediaUrl && mediaUrl.indexOf("http") !== 0) mediaUrl = mediaUrl.startsWith("//") ? "https:" + mediaUrl : "https:" + mediaUrl;
-            if (mediaUrl) {
-                const hash = this.textOf($xml("hash_value_" + qualityName).first());
-                if (hash && expiry) mediaUrl += (mediaUrl.indexOf("?") >= 0 ? "&" : "?") + "md5=" + hash + "&expires=" + expiry;
-                out.push({ url: mediaUrl, type: "mp4", quality: this.inferQuality(qualityName), subtitles: [] });
-            }
+            if (mediaUrl.startsWith("//")) mediaUrl = "https:" + mediaUrl;
+            if (!/^https?:\/\//i.test(mediaUrl)) return;
+            const hash = this.textOf($xml("hash_value_" + qualityName).first());
+            if (hash && expiry) mediaUrl += (mediaUrl.indexOf("?") >= 0 ? "&" : "?") + "md5=" + hash + "&expires=" + expiry;
+            out.push({ url: mediaUrl, type: "mp4", quality: this.inferQuality(qualityName), subtitles: [] });
         });
         return out;
     }
 
     /** Videas exposes an HLS URL through its visitor API. */
     private async resolveVideas(embedUrl: string): Promise<ResolvedVideo[]> {
-        const hostMatch = embedUrl.match(/^(https?:\\/\\/[^/]+)/i);
+        const hostMatch = embedUrl.match(/^(https?:\/\/[^/]+)/i);
         if (!hostMatch) return [];
         const origin = hostMatch[1];
-        const id = (embedUrl.split("#")[0].split("?")[0].replace(/\\/+$/, "").split("/").pop() || "");
-        if (!id) return [];
+        const segments = embedUrl.split("#")[0].split("?")[0].split("/").filter(Boolean);
+        const id = segments.length ? segments[segments.length - 1] : "";
+        if (!id || id.toLowerCase() === "media") return [];
 
         const apiHeaders = {
             "Accept": "application/json",
@@ -778,9 +776,8 @@ class Provider {
         try { playback = JSON.parse(playbackRes.text()); } catch (_error) { return []; }
         const rawPlaylist = playback && playback.hls_url ? playback.hls_url.url : "";
         if (!rawPlaylist) return [];
-        const playlistUrl = this.absolute(rawPlaylist, origin + "/");
         return [{
-            url: playlistUrl,
+            url: this.absolute(rawPlaylist, origin + "/"),
             type: "m3u8",
             quality: "auto",
             subtitles: [],
@@ -789,11 +786,11 @@ class Provider {
 
     /** Dotplay stores its media URL as base64 in a small JSON endpoint. */
     private async resolveDotplay(embedUrl: string): Promise<ResolvedVideo[]> {
-        const hostMatch = embedUrl.match(/^(https?:\\/\\/[^/]+)/i);
+        const hostMatch = embedUrl.match(/^(https?:\/\/[^/]+)/i);
         if (!hostMatch) return [];
         const origin = hostMatch[1];
-        const path = embedUrl.split("#")[0].split("?")[0].replace(/\\/+$/, "");
-        const code = path.substring(path.lastIndexOf("/") + 1);
+        const pathOnly = embedUrl.split("#")[0].split("?")[0].replace(/\/+$/, "");
+        const code = pathOnly.substring(pathOnly.lastIndexOf("/") + 1);
         if (!code) return [];
 
         const response = await this.request(origin + "/api.php?code=" + encodeURIComponent(code), {
@@ -814,7 +811,7 @@ class Provider {
             return [];
         }
         const mediaUrl = decoded.split("|")[0].trim();
-        if (!/^https?:\\/\\//i.test(mediaUrl)) return [];
+        if (!mediaUrl.startsWith("http://") && !mediaUrl.startsWith("https://")) return [];
         return [{
             url: mediaUrl,
             type: this.inferVideoType(mediaUrl),
