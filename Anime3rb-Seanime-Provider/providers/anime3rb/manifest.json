@@ -1,0 +1,16 @@
+{
+  "id": "anime3rb-hb132",
+  "name": "Anime3rb",
+  "version": "1.0.0",
+  "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Anime3rb-Seanime-Provider/providers/anime3rb/manifest.json",
+  "language": "typescript",
+  "type": "onlinestream-provider",
+  "description": "Arabic anime streaming provider for Anime3rb.com. Uses publicly available non-premium vid3rb sources.",
+  "author": "HB132",
+  "icon": "https://images.anime3rb.com/favicon/apple-touch-icon.png",
+  "website": "https://anime3rb.com",
+  "readme": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Anime3rb-Seanime-Provider/providers/anime3rb/README.md",
+  "lang": "ar",
+  "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Anime3rb-Seanime-Provider/providers/anime3rb/main.ts",
+  "isDevelopment": false
+}
