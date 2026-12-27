@@ -460,10 +460,10 @@ class Provider {
         return { id: url, title: hit.name, url: url, subOrDub: isDub ? "dub" : "sub" };
     }
     async searchSite(query) {
-        // Match the original provider's Algolia attributesToRetrieve encoding.
+        // Keep the same fields requested by AnimeWitcher's original app.
         const attributes = encodeURIComponent(JSON.stringify([
             "objectID", "name", "poster_uri", "type", "details", "tags", "story",
-            "english_title", "poster", "rating", "dubbed", "doc_ref", "path"
+            "english_title", "poster", "rating", "dubbed", "path"
         ]));
         const params = "attributesToRetrieve=" + attributes +
             "&hitsPerPage=50&page=0&query=" + encodeURIComponent(query || "");
@@ -498,32 +498,47 @@ class Provider {
         const hits = await this.algoliaQuery("recent", params);
         return hits.map(h => this.hitToResult(h, true)).filter(Boolean);
     }
-    animePathFrom(value) {
+    animeObjectIdFrom(value) {
         const raw = String(value || "");
-        // Search results carry the Algolia hit in the ?data= payload, exactly as
-        // AnimeWitcher's original CloudStream provider does.
+        // Seanime passes SearchResult.id here; our result id is /watch/{objectID}.
         const marker = raw.indexOf("data=");
         if (marker >= 0) {
             const encoded = raw.slice(marker + 5).split("&")[0];
             try {
                 const hit = JSON.parse(decodeURIComponent(encoded));
-                const docRef = String(hit.doc_ref || hit.path || "");
-                if (docRef) {
-                    const prefix = "anime_list/";
-                    const at = docRef.indexOf(prefix);
-                    return (at >= 0 ? docRef.slice(at + prefix.length) : docRef).replace(/^\/+/, "");
+                if (hit && (hit.objectID || hit.anime_id)) {
+                    return String(hit.objectID || hit.anime_id);
                 }
-                const objectId = String(hit.objectID || hit.anime_id || "");
-                if (objectId) return objectId;
             } catch (e) {
-                console.warn("[AnimeWitcher] Could not decode Algolia result payload: " + String(e));
+                console.warn("[AnimeWitcher] Could not decode search result payload: " + String(e));
             }
         }
-        // Fallback for older saved result IDs without a payload.
-        const m = raw.match(/\/watch\/([^?/#]+)/i);
-        if (m) return decodeURIComponent(m[1]);
+        const match = raw.match(/\/watch\/([^?/#]+)/i);
+        if (match) {
+            try { return decodeURIComponent(match[1]); }
+            catch (e) { return match[1]; }
+        }
         const clean = raw.split("?")[0].replace(/\/+$/, "");
-        return decodeURIComponent(clean.substring(clean.lastIndexOf("/") + 1));
+        const tail = clean.substring(clean.lastIndexOf("/") + 1);
+        try { return decodeURIComponent(tail); }
+        catch (e) { return tail; }
+    }
+    async getAnimeObjectById(objectId) {
+        // This is the explicit lookup performed by the original CloudStream
+        // provider before it reads doc_ref/path from the full series record.
+        const escapedId = String(objectId).replace(/"/g, '\\"');
+        const hits = await this.algoliaQuery("series", 'filters=objectID:"' + escapedId + '"');
+        if (hits && hits.length) return hits[0];
+        throw new Error("[AnimeWitcher] Algolia returned no series object for objectID: " + objectId);
+    }
+    animeFirestorePath(anime) {
+        const fallbackId = String((anime && (anime.objectID || anime.anime_id)) || "");
+        const docRef = String((anime && (anime.doc_ref || anime.path)) || ("anime_list/" + fallbackId));
+        const prefix = "anime_list/";
+        const at = docRef.indexOf(prefix);
+        const cleanPath = (at >= 0 ? docRef.slice(at + prefix.length) : docRef).replace(/^\/+/, "");
+        if (!cleanPath) throw new Error("[AnimeWitcher] Algolia series object has no doc_ref/path.");
+        return cleanPath;
     }
     fsString(v) { return v && typeof v.stringValue === "string" ? v.stringValue : ""; }
     fsNumber(v, fallback) {
@@ -535,17 +550,21 @@ class Provider {
         return Number.isNaN(n) ? fallback : n;
     }
     async findEpisodes(id) {
-        // The Firestore anime document is addressed by Algolia's doc_ref/path,
-        // not by the series index objectID. This mirrors AnimeWitcher load().
-        const animePath = this.animePathFrom(id);
-        if (!animePath) throw new Error("[AnimeWitcher] Missing Firestore anime path: " + id);
+        const objectId = this.animeObjectIdFrom(id);
+        if (!objectId) throw new Error("[AnimeWitcher] Missing Algolia objectID: " + id);
+        console.log("[AnimeWitcher] findEpisodes objectID=" + objectId);
+
+        // Mirror the original provider's load(): fetch the full Algolia object
+        // by objectID, then derive the Firestore path from doc_ref/path.
+        const anime = await this.getAnimeObjectById(objectId);
+        const animePath = this.animeFirestorePath(anime);
         const path = "anime_list/" + encodeURIComponent(animePath) + "/episodes_summery/summery";
+        console.log("[AnimeWitcher] Firestore episode path=" + path);
         const doc = await this.getJson(this.firestoreUrl(path));
         const values = doc.fields && doc.fields.episodes && doc.fields.episodes.arrayValue &&
             doc.fields.episodes.arrayValue.values || [];
         const episodes = values.map((v, i) => {
             const f = v.mapValue && v.mapValue.fields || {};
-            // doc_id is the real episode document ID; do not fabricate one.
             const docId = this.fsString(f.doc_id);
             if (!docId) return null;
             const translated = f.title_translated && f.title_translated.mapValue &&
@@ -556,6 +575,7 @@ class Provider {
             return { id: data, number: number, url: data, title: title };
         }).filter(Boolean);
         episodes.sort((a, b) => a.number - b.number);
+        console.log("[AnimeWitcher] Firestore returned episodes=" + episodes.length);
         if (!episodes.length) throw new Error("[AnimeWitcher] Firestore returned no episodes for " + animePath);
         return episodes;
     }
