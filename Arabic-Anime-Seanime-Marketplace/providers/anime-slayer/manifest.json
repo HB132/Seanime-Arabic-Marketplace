@@ -1,11 +1,11 @@
 {
   "id": "anime-slayer-hb132",
   "name": "AnimeSlayer",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-slayer/manifest.json",
   "language": "javascript",
   "type": "onlinestream-provider",
-  "description": "AnimeSlayer.to Arabic provider using the website's JSON/HTML catalog, XOR-encoded episode URLs and player-server handshake.",
+  "description": "AnimeSlayer.to provider rebuilt for Seanime's Goja runtime, using the site's HTML/XOR episode links and Flare player handshake.",
   "author": "HB132",
   "icon": "https://animeslayer.to/favicon.ico",
   "website": "https://animeslayer.to/ios",
@@ -13,5 +13,5 @@
   "lang": "ar",
   "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-slayer/main.js",
   "isDevelopment": false,
-  "notes": "Built for the animeslayer.to website, not the older anslayer.com app API. Search and episode parsing follow the website's catalog/player page format; playback follows its Flare server handshake. Local parser and mocked handshake tests passed; live website requests and Seanime device testing remain unverified."
+  "notes": "0.3.0: Goja-safe parsing, DOM-based extraction with regex fallback, support for title episodes, episodesData and encoded /e/ links, Arabic CTA variants, and the site's Flare handshake. Synthetic parser and mocked handshake checks pass. Live network and in-app playback remain unverified."
 }
