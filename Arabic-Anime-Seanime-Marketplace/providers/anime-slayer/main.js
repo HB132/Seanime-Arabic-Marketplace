@@ -1,7 +1,7 @@
 class Provider {
     constructor() {
         this.mainUrl = "https://animeslayer.to";
-        this.userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+        this.userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
         this.cardXorKey = "asxwqa147";
         this.serverXorKey = "AQWXZSCED@@POIUYTRR159";
         this.flareUrl = "https://patrimoines-en-mouvement.org/lib/flare/v3.php";
@@ -55,7 +55,7 @@ class Provider {
     }
 
     async requestText(url, referer, method, body, extraHeaders, noCloudFlareBypass) {
-        const headers = this.headers(referer || this.mainUrl + "/");
+        const headers = this.headers(referer);
         if (extraHeaders) {
             Object.keys(extraHeaders).forEach(key => { headers[key] = String(extraHeaders[key]); });
         }
@@ -111,13 +111,13 @@ class Provider {
         return { text: text, url: String(res.url || url), status: res.status };
     }
 
-    async fetchText(url, referer) {
-        const result = await this.requestText(url, referer, "GET");
+    async fetchText(url, referer, noCloudFlareBypass) {
+        const result = await this.requestText(url, referer, "GET", null, null, !!noCloudFlareBypass);
         return result.text;
     }
 
-    async fetchJson(url, referer) {
-        const text = await this.fetchText(url, referer);
+    async fetchJson(url, referer, noCloudFlareBypass) {
+        const text = await this.fetchText(url, referer, noCloudFlareBypass);
         try { return JSON.parse(text); }
         catch (e) { throw new Error("AnimeSlayer returned invalid JSON from " + url); }
     }
@@ -539,7 +539,14 @@ class Provider {
     async findEpisodes(id) {
         const titlePage = this.titleUrl(id);
         console.log("[AnimeSlayer.to] findEpisodes id=" + String(id) + " page=" + titlePage);
-        const html = await this.fetchText(titlePage, this.mainUrl + "/");
+        let html;
+        try {
+            html = await this.fetchText(titlePage, undefined, true);
+        } catch (e) {
+            const detail = this.errorMessage(e);
+            console.error("[AnimeSlayer.to] title-page request failed: " + detail);
+            throw new Error("[AnimeSlayer.to] Could not load title page: " + detail);
+        }
         console.log("[AnimeSlayer.to] title page received, chars=" + html.length);
 
         let episodes = this.parseTitleEpisodeArray(html, titlePage);
@@ -563,7 +570,7 @@ class Provider {
         const playerPage = this.findWatchPage(html, titlePage);
         if (playerPage) {
             console.log("[AnimeSlayer.to] trying player page=" + playerPage.split("#")[0]);
-            const playerHtml = await this.fetchText(playerPage.split("#")[0], titlePage);
+            const playerHtml = await this.fetchText(playerPage.split("#")[0], undefined, true);
             episodes = this.parseEpisodesData(playerHtml, playerPage);
             if (!episodes.length) episodes = this.parseTitleEpisodeArray(playerHtml, playerPage);
             if (!episodes.length) episodes = this.parseEncodedEpisodeLinks(playerHtml, playerPage);
@@ -657,7 +664,14 @@ class Provider {
         if (!pe) throw new Error("[AnimeSlayer.to] Could not read player id from episode URL.");
 
         const episodePage = origin + path + query;
-        const playerHtml = await this.fetchText(episodePage, this.mainUrl + "/");
+        let playerHtml;
+        try {
+            playerHtml = await this.fetchText(episodePage, undefined, true);
+        } catch (e) {
+            const detail = this.errorMessage(e);
+            console.error("[AnimeSlayer.to] episode-page request failed: " + detail);
+            throw new Error("[AnimeSlayer.to] Could not load episode page: " + detail);
+        }
         const getConst = (name) => {
             const re = new RegExp("\\b(?:const|let|var)\\s+" + name + "\\s*=\\s*['\"]([^'\"]*)['\"]");
             const match = re.exec(playerHtml);
