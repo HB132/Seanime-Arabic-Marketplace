@@ -1,17 +1,17 @@
 {
   "id": "anime-slayer-hb132",
   "name": "AnimeSlayer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-slayer/manifest.json",
   "language": "javascript",
   "type": "onlinestream-provider",
-  "description": "Experimental Arabic AnimeSlayer provider using its public catalogue and episode resolver API.",
+  "description": "AnimeSlayer.to Arabic provider using the website's JSON/HTML catalog, XOR-encoded episode URLs and player-server handshake.",
   "author": "HB132",
-  "icon": "https://anslayer.com/favicon.ico",
-  "website": "https://anslayer.com",
+  "icon": "https://animeslayer.to/favicon.ico",
+  "website": "https://animeslayer.to/ios",
   "readme": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-slayer/README.md",
   "lang": "ar",
   "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-slayer/main.js",
   "isDevelopment": false,
-  "notes": "Experimental port. Search and episode API are based on current Cloudstream provider source; direct public MP4/HLS extraction only. Not device-tested."
+  "notes": "Built for the animeslayer.to website, not the older anslayer.com app API. Search and episode parsing follow the website's catalog/player page format; playback follows its Flare server handshake. Local parser and mocked handshake tests passed; live website requests and Seanime device testing remain unverified."
 }
