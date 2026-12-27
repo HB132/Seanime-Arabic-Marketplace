@@ -1,0 +1,17 @@
+{
+  "id": "animerco",
+  "name": "Animerco",
+  "version": "1.4.0",
+  "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animerco/manifest.json",
+  "language": "javascript",
+  "type": "onlinestream-provider",
+  "description": "Automatically converted Cloudstream Animerco extension",
+  "author": "Abodabodd",
+  "icon": "https://raw.githubusercontent.com/Abodabodd/Oldarabrepo/refs/heads/main/img/file_0000000042f861f49090744dc097ee2f.png",
+  "website": "https://github.com/gcoderp/seanime-extensions/tree/main/src/onlinestream-provider/animerco",
+  "readme": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animerco/README.md",
+  "lang": "ar",
+  "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animerco/main.js",
+  "isDevelopment": false,
+  "notes": "Adapted upstream Seanime conversion, with getEpisodeServers() compatibility alias. Upstream status NEEDS_REVIEW; not yet device-tested."
+}
