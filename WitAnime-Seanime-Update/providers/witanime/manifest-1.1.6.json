@@ -1,0 +1,16 @@
+{
+  "id": "witanime",
+  "name": "WitAnime",
+  "version": "1.1.6",
+  "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Seanime-Update/providers/witanime/manifest-1.1.6.json",
+  "language": "typescript",
+  "type": "onlinestream-provider",
+  "description": "WitAnime browser-fallback build for Seanime. Uses ChromeDP as a browser fallback when direct episode requests are refused by WitAnime.",
+  "author": "HB132",
+  "icon": "https://witanime.site/favicon-32.png",
+  "website": "https://witanime.site",
+  "readme": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Seanime-Update/providers/witanime/README.md",
+  "lang": "ar",
+  "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Seanime-Update/providers/witanime/main-1.1.6.ts",
+  "isDevelopment": false
+}
