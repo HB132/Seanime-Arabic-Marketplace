@@ -551,7 +551,8 @@ class Provider {
                         return {
                             name: this.fsString(f.name), quality: this.fsString(f.quality),
                             link: this.fsString(f.link), originalLink: this.fsString(f.original_link),
-                            openBrowser: !!(f.open_browser && f.open_browser.booleanValue)
+                            openBrowser: !!(f.open_browser && f.open_browser.booleanValue),
+                            visible: !(f.visible && f.visible.booleanValue === false)
                         };
                     }).filter(s => s.name && (s.link || s.originalLink) && !(s.visible && s.visible.booleanValue === false));
                     if (servers.length) return servers;
