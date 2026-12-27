@@ -1,0 +1,17 @@
+{
+  "id": "animewitcher",
+  "name": "AnimeWitcher",
+  "version": "1.5.0",
+  "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animewitcher/manifest.json",
+  "language": "javascript",
+  "type": "onlinestream-provider",
+  "description": "Automatically converted Cloudstream AnimeWitcher extension",
+  "author": "Abodabodd",
+  "icon": "https://raw.githubusercontent.com/Abodabodd/Oldarabrepo/refs/heads/main/img/anime_witcher_round_icon.png",
+  "website": "https://github.com/gcoderp/seanime-extensions/tree/main/src/onlinestream-provider/animewitcher",
+  "readme": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animewitcher/README.md",
+  "lang": "ar",
+  "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animewitcher/main.js",
+  "isDevelopment": false,
+  "notes": "Adapted upstream Seanime conversion, with getEpisodeServers() compatibility alias. Upstream status NEEDS_REVIEW; not yet device-tested."
+}
