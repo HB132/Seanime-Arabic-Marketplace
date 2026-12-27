@@ -100,15 +100,15 @@
   {
     "id": "anime-slayer-hb132",
     "name": "AnimeSlayer",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "author": "HB132",
-    "description": "Experimental Arabic AnimeSlayer provider using its public catalogue and episode resolver API.",
+    "description": "AnimeSlayer.to Arabic provider using its website catalog and episode/player pages.",
     "type": "onlinestream-provider",
     "language": "javascript",
     "lang": "ar",
-    "icon": "https://anslayer.com/favicon.ico",
+    "icon": "https://animeslayer.to/favicon.ico",
     "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-slayer/manifest.json",
     "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-slayer/main.js",
-    "website": "https://anslayer.com"
+    "website": "https://animeslayer.to/ios"
   }
 ]
