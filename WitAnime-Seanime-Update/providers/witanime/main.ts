@@ -41,6 +41,7 @@ type ResolvedVideo = {
 class Provider {
     private cookies: Record<string, string> = {};
     private recentSiteRequests: number[] = [];
+    private sourceManifestCache: Record<string, { manifest: any; csrf: string; timestamp: number }> = {};
 
     getSettings(): Settings {
         return {
