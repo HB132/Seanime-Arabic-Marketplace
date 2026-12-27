@@ -1,0 +1,16 @@
+[
+  {
+    "id": "witanime",
+    "name": "WitAnime",
+    "version": "1.1.6",
+    "author": "HB132",
+    "description": "WitAnime — diagnostic build matching Seanime's ChromeDP browser fallback for the current WitAnime player.",
+    "type": "onlinestream-provider",
+    "language": "typescript",
+    "lang": "ar",
+    "icon": "https://witanime.site/favicon-32.png",
+    "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Seanime-Update/providers/witanime/manifest-1.1.6.json",
+    "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Seanime-Update/providers/witanime/main-1.1.6.ts",
+    "website": "https://github.com/HB132/Seanime-Arabic-Marketplace"
+  }
+]
