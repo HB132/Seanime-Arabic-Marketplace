@@ -66,7 +66,6 @@ class Provider {
             body?: any;
             referer?: string;
             redirect?: "follow" | "manual" | "error";
-            timeout?: number;
         } = {},
     ): Promise<any> {
         const headers: Record<string, string> = {
@@ -93,7 +92,7 @@ class Provider {
             method: opts.method || "GET",
             headers,
             body: opts.body,
-            timeout: opts.timeout || 18,
+            timeout: 30,
             redirect: opts.redirect || "follow",
         });
 
@@ -254,10 +253,7 @@ class Provider {
         episode: EpisodeDetails,
         server: string,
     ): Promise<EpisodeServer> {
-        // Episode cards may append tracking/query fragments. The actual watch
-        // route is the clean path; upstream removes these before requesting it.
-        const rawWatchUrl = this.absolute(episode && episode.url ? episode.url : episode.id);
-        const watchUrl = rawWatchUrl.split(/[?#]/)[0].replace(/\/+$/, "");
+        const watchUrl = this.absolute(episode && episode.url ? episode.url : episode.id);
         if (!watchUrl) {
             return { server: server || "default", headers: {}, videoSources: [] };
         }
@@ -270,23 +266,13 @@ class Provider {
         const pageHtml: string = pageRes.text();
         const $page = LoadDoc(pageHtml);
         const csrfMeta = $page("meta[name='csrf-token']").first();
-        const csrfFromMeta = csrfMeta && csrfMeta.length ? csrfMeta.attr("content") : undefined;
-        const csrfFromData = (pageHtml.match(/data-csrf=['"]([^'"]+)['"]/i) || [])[1];
-        const csrf = csrfFromMeta || csrfFromData || undefined;
-
-        // Some episodes expose a custom sourcesUrl in the page bootstrap.
-        // Prefer it, and use /sources only as the normal fallback.
-        const sourcesMatch = pageHtml.match(/sourcesUrl\s*:\s*['"]([^'"]+)['"]/i);
-        const rawSourcesUrl = sourcesMatch && sourcesMatch[1]
-            ? sourcesMatch[1].replace(/\\\//g, "/")
-            : `${watchUrl}/sources`;
-        const sourcesUrl = this.resolveAgainst(rawSourcesUrl, watchUrl + "/");
+        const csrf = csrfMeta && csrfMeta.length ? csrfMeta.attr("content") : undefined;
 
         // 2) the site waits ~1.3s before asking for the source manifest
         this.sleep(1400);
 
         // 3) source manifest
-        const manifestRes = await this.request(sourcesUrl, {
+        const manifestRes = await this.request(`${watchUrl}/sources`, {
             method: "POST",
             body: "",
             headers: {
@@ -301,7 +287,6 @@ class Provider {
         });
 
         if (!manifestRes.ok) {
-            console.warn(`[WitAnime] Sources manifest rejected: HTTP ${manifestRes.status} for ${watchUrl}`);
             return { server: server || "default", headers: {}, videoSources: [] };
         }
 
@@ -334,16 +319,12 @@ class Provider {
         collect(manifest.downloads, false);
 
         if (!servers.length) {
-            console.warn(`[WitAnime] No server tokens returned for ${watchUrl}`);
             return { server: server || "default", headers: {}, videoSources: [] };
         }
 
         // 4) resolve every server to a playable url
         const videoSources: VideoSource[] = [];
-        // Most episodes expose several hosters, but resolving every hoster
-        // serially makes playback feel stalled. Try at most three in order and
-        // stop as soon as one gives us valid media sources.
-        const limit = Math.min(servers.length, 3);
+        const limit = Math.min(servers.length, 5);
 
         for (let i = 0; i < limit; i++) {
             const item = servers[i];
@@ -352,16 +333,12 @@ class Provider {
                 for (const src of resolved) {
                     videoSources.push(src);
                 }
-                if (resolved.length > 0) {
-                    console.log(`[WitAnime] Using first working server: ${item.label} (${item.quality})`);
-                    break;
-                }
             } catch (e) {
-                // Keep trying a small number of backup hosts, but preserve diagnostics.
+                // Keep trying the remaining hosts, but preserve diagnostics.
                 console.warn(`[WitAnime] Server ${item.label} (${item.quality}) failed: ${String(e)}`);
             }
 
-            if (i < limit - 1) this.sleep(400);
+            if (i < limit - 1) this.sleep(1200);
         }
 
         return {
@@ -381,10 +358,8 @@ class Provider {
     ): Promise<VideoSource[]> {
         const kind = item.isStream ? "stream" : "download";
 
-        // Ask the site to prepare this exact server token. The response may
-        // override both the gate path and its referrer policy; these can differ
-        // between episodes/servers, so do not assume one fixed gate URL.
-        const sourceRes = await this.request(`${BASE_URL}/watch/${kind}-source/${item.token}`, {
+        // the source call refreshes the session cookies and returns the iframe sandbox rules
+        await this.request(`${BASE_URL}/watch/${kind}-source/${item.token}`, {
             method: "POST",
             body: "",
             headers: {
@@ -398,52 +373,25 @@ class Provider {
             },
         });
 
-        if (!sourceRes.ok) {
-            console.warn(`[WitAnime] Source request rejected: HTTP ${sourceRes.status} for ${item.label}`);
-            return [];
-        }
+        // the gate page contains the actual embed
+        const gateUrl = `${BASE_URL}/watch/${kind}-gate/${item.token}`;
 
-        let sourceConfig: any = {};
-        try {
-            sourceConfig = sourceRes.json() || {};
-        } catch (_error) {
-            // Some site versions return an empty source response. Keep the
-            // historical gate URL as a compatibility fallback.
-        }
-
-        const rawGateUrl = sourceConfig && sourceConfig.gateUrl
-            ? String(sourceConfig.gateUrl)
-            : `/watch/${kind}-gate/${item.token}`;
-        const gateUrl = this.resolveAgainst(rawGateUrl, `${BASE_URL}/`);
-        const referrerPolicy = String(
-            sourceConfig && sourceConfig.referrerPolicy ? sourceConfig.referrerPolicy : "no-referrer",
-        ).toLowerCase();
-
-        // no-referrer remains the default (required by the working Gate Fix),
-        // but the source endpoint can explicitly request an origin referrer.
-        const gateHeaders: Record<string, string> = {
-            Accept:
-                "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-            "Sec-Fetch-Site": "same-origin",
-            "Sec-Fetch-Mode": "navigate",
-            "Sec-Fetch-User": "?1",
-            "Sec-Fetch-Dest": "iframe",
-            "Upgrade-Insecure-Requests": "1",
-        };
-        if (referrerPolicy === "origin") {
-            gateHeaders["Referer"] = `${BASE_URL}/`;
-        }
-
-        // Manual redirect mode lets us capture the external hoster URL.
+        // IMPORTANT: WitAnime opens this gate with no referrer. Sending the
+        // episode URL in a Referer header makes the gate reject the request.
+        // Manual redirect mode lets us capture the external hoster URL instead
+        // of silently following it and losing the redirect target.
         const gateRes = await this.request(gateUrl, {
             redirect: "manual",
-            headers: gateHeaders,
+            headers: {
+                Accept:
+                    "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+                "Sec-Fetch-Site": "same-origin",
+                "Sec-Fetch-Mode": "navigate",
+                "Sec-Fetch-User": "?1",
+                "Sec-Fetch-Dest": "iframe",
+                "Upgrade-Insecure-Requests": "1",
+            },
         });
-
-        if (gateRes.status === 429) {
-            console.warn(`[WitAnime] Gate rate-limited this token (HTTP 429): ${item.label}`);
-            return [];
-        }
 
         const location = this.responseHeader(gateRes, "location");
         if (location) {
