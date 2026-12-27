@@ -11,7 +11,7 @@
  */
 
 const BASE_URL = "https://witanime.site";
-const CHROME_MAJOR = "131";
+const CHROME_MAJOR = "120";
 const USER_AGENT =
     `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_MAJOR}.0.0.0 Safari/537.36`;
 const SEC_CH_UA =
@@ -45,7 +45,7 @@ class Provider {
 
     getSettings(): Settings {
         return {
-            episodeServers: ["default", "Videa", "Videas", "Dotplay", "Yonaplay", "Hgcloud", "Mp4upload", "Mega", "Uqload", "Gofile", "Workupload", "Dood", "Okru"],
+            episodeServers: ["default"],
             supportsDub: true,
         };
     }
@@ -376,6 +376,7 @@ class Provider {
 
         const response = await this.request(sourcesUrl, {
             method: "POST",
+            body: "",
             referer: watchUrl,
             headers: {
                 "X-CSRF-TOKEN": csrf,
@@ -436,6 +437,7 @@ class Provider {
         const unlockUrl = `${BASE_URL}/watch/${kind}-source/${source.token}`;
         const unlock = await this.request(unlockUrl, {
             method: "POST",
+            body: "",
             referer: watchUrl,
             headers: {
                 "X-CSRF-TOKEN": csrf,
