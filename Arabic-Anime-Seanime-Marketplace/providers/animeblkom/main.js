@@ -58,9 +58,10 @@ class Provider {
     mapReferer(referer, targetUrl) {
         if (!referer) return this.originOf(targetUrl) + "/";
         const origin = this.originOf(referer);
-        if (this.isSiteOrigin(origin)) {
+        const targetOrigin = this.originOf(targetUrl);
+        if (this.isSiteOrigin(origin) && this.isSiteOrigin(targetOrigin)) {
             const rest = referer.slice(origin.length) || "/";
-            return this.originOf(targetUrl) + rest;
+            return targetOrigin + rest;
         }
         return referer;
     }
