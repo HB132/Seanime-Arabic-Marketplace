@@ -66,6 +66,7 @@ class Provider {
             body?: any;
             referer?: string;
             redirect?: "follow" | "manual" | "error";
+            timeout?: number;
         } = {},
     ): Promise<any> {
         const headers: Record<string, string> = {
@@ -92,7 +93,7 @@ class Provider {
             method: opts.method || "GET",
             headers,
             body: opts.body,
-            timeout: 30,
+            timeout: opts.timeout || 18,
             redirect: opts.redirect || "follow",
         });
 
@@ -324,7 +325,10 @@ class Provider {
 
         // 4) resolve every server to a playable url
         const videoSources: VideoSource[] = [];
-        const limit = Math.min(servers.length, 5);
+        // Most episodes expose several hosters, but resolving every hoster
+        // serially makes playback feel stalled. Try at most three in order and
+        // stop as soon as one gives us valid media sources.
+        const limit = Math.min(servers.length, 3);
 
         for (let i = 0; i < limit; i++) {
             const item = servers[i];
@@ -333,12 +337,16 @@ class Provider {
                 for (const src of resolved) {
                     videoSources.push(src);
                 }
+                if (resolved.length > 0) {
+                    console.log(`[WitAnime] Using first working server: ${item.label} (${item.quality})`);
+                    break;
+                }
             } catch (e) {
-                // Keep trying the remaining hosts, but preserve diagnostics.
+                // Keep trying a small number of backup hosts, but preserve diagnostics.
                 console.warn(`[WitAnime] Server ${item.label} (${item.quality}) failed: ${String(e)}`);
             }
 
-            if (i < limit - 1) this.sleep(1200);
+            if (i < limit - 1) this.sleep(400);
         }
 
         return {
