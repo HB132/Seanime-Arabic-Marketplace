@@ -2,7 +2,7 @@
   {
     "id": "witanime-volt-fixed",
     "name": "WitAnime (Gate Fix)",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "author": "HB132",
     "description": "WitAnime Arabic provider with no-referrer gate requests and explicit redirect resolution.",
     "type": "onlinestream-provider",
