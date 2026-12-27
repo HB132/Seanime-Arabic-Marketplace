@@ -390,138 +390,269 @@ class ExtractorDispatcher {
 ExtractorDispatcher.MAX_DEPTH = 3;
 class Provider {
     constructor() {
-        this.mainUrl = "https://vidtube.one";
-        this.mirrorDomains = ["https://vidtube.one", "https://vidtube.one"];
-        this.defaultHeaders = { "Referer": "https://vidtube.one/" };
-    }
-    getEpisodeServers() {
-        return this.getSettings().episodeServers;
+        this.mainUrl = "https://animewitcher.com";
+        this.firebaseApiKey = "AIzaSyAcbWRwfFNnCpoydDXlEALWnM_TYVcJOMU";
+        this.firebaseProject = "animewitcher-1c66d";
+        this.algoliaAppId = "D8LH9I7ZL7";
+        this.algoliaApiKey = "b56c01ef52540ef334bcdbaa00ded9e4";
+        this.wordCache = {};
+        this.defaultHeaders = { "User-Agent": "Mozilla/5.0", "Content-Type": "application/json" };
     }
     getSettings() {
-        return {
-            episodeServers: ["default", "vidstreaming", "streamwish", "mp4upload"],
-            supportsDub: true,
-        };
+        return { episodeServers: ["default", "PD", "MF", "ST", "MG", "BU", "KF", "VT"], supportsDub: true };
+    }
+    getEpisodeServers() { return this.getSettings().episodeServers; }
+    firestoreUrl(path) {
+        return "https://firestore.googleapis.com/v1/projects/" + this.firebaseProject +
+            "/databases/(default)/documents/" + path + "?key=" + this.firebaseApiKey;
+    }
+    async getJson(url, options) {
+        const res = await fetch(url, options || { headers: this.defaultHeaders });
+        const body = await res.text();
+        if (!res || res.status < 200 || res.status >= 300) {
+            throw new Error("HTTP " + (res ? res.status : "no response") + " for " + url + ": " + body.slice(0, 180));
+        }
+        try { return JSON.parse(body); } catch (e) { throw new Error("Invalid JSON from " + url); }
+    }
+    async refreshAlgoliaKeys() {
+        try {
+            const doc = await this.getJson(this.firestoreUrl("Settings/constants"));
+            const fields = doc.fields || {};
+            const search = fields.search_settings && fields.search_settings.mapValue && fields.search_settings.mapValue.fields || {};
+            this.algoliaAppId = (search.app_id_v3 && search.app_id_v3.stringValue) ||
+                (search.app_id && search.app_id.stringValue) ||
+                (search.app_id_v2 && search.app_id_v2.stringValue) || this.algoliaAppId;
+            this.algoliaApiKey = (search.api_key && search.api_key.stringValue) || this.algoliaApiKey;
+        } catch (e) { console.warn("[AnimeWitcher] Algolia key refresh failed: " + String(e)); }
+    }
+    async algoliaQuery(index, params, retries) {
+        if (retries === undefined) retries = 1;
+        const url = "https://" + this.algoliaAppId + "-dsn.algolia.net/1/indexes/" + index + "/query";
+        const res = await fetch(url, {
+            method: "POST",
+            headers: {
+                "X-Algolia-Application-Id": this.algoliaAppId,
+                "X-Algolia-API-Key": this.algoliaApiKey,
+                "User-Agent": "Algolia for Android (3.27.0); Android (16)",
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ params: params })
+        });
+        const body = await res.text();
+        if (res.status !== 200) {
+            if (retries > 0) {
+                await this.refreshAlgoliaKeys();
+                return this.algoliaQuery(index, params, retries - 1);
+            }
+            throw new Error("Algolia " + index + " returned HTTP " + res.status + ": " + body.slice(0, 200));
+        }
+        const json = JSON.parse(body);
+        return json.hits || [];
+    }
+    hitToResult(hit) {
+        const animeId = hit.anime_id || hit.objectID;
+        if (!animeId || !hit.name) return null;
+        const payload = encodeURIComponent(JSON.stringify(hit));
+        const url = this.mainUrl + "/watch/" + encodeURIComponent(animeId) + "?data=" + payload;
+        const isDub = /\b(dub|dubbed|مدبلج)\b/i.test(hit.name);
+        return { id: url, title: hit.name, url: url, subOrDub: isDub ? "dub" : "sub" };
     }
     async searchSite(query) {
-        const queryEncoded = encodeURIComponent((query || "").trim());
-        const searchPath = "/search?keyword={query}".replace("{query}", queryEncoded);
-        const { text: html } = await CsCompat.fetchWithMirrorFallback(searchPath, this.mirrorDomains, { headers: this.defaultHeaders });
-        const $ = LoadDoc(html);
-        const itemSelector = "div.film_list-wrap div.flw-item, article.bs, ul.items li, .result-item";
-        const titleSelector = "h3 a, .film-name a, .title, a";
-        const results = [];
-        $(itemSelector).each((_, el) => {
-            const titleEl = el.find(titleSelector).first();
-            const rawTitle = (titleEl.text() || el.attr("title") || el.text() || "").trim();
-            const rawHref = titleEl.attr("href") || el.find("a").first().attr("href") || el.attr("href") || "";
-            if (!rawTitle || !rawHref)
-                return;
-            const fullUrl = CsCompat.fixUrl(rawHref, this.mainUrl);
-            const isDubItem = /\b(dub|dubbed|dual[\s-]?audio)\b/i.test(rawTitle)
-                || /(^|[-/])dub([-/]|$)/i.test(fullUrl);
-            results.push({
-                id: fullUrl,
-                title: rawTitle,
-                url: fullUrl,
-                subOrDub: isDubItem ? "dub" : "sub",
-            });
-        });
-        return results;
+        const attrs = 'attributesToRetrieve=["objectID","name","poster_uri","type","details","tags","story","english_title","poster","rating","dubbed","path"]';
+        const hits = await this.algoliaQuery("series", attrs + "&hitsPerPage=50&page=0&query=" + encodeURIComponent(query || ""));
+        return hits.map(h => this.hitToResult(h)).filter(Boolean);
     }
     async search(opts) {
-        // AniList is the source of truth: Seanime passes the AniList media object, so the
-        // provider searches by the AniList titles and then ranks what the site returned
-        // against the same metadata. This is what keeps season 2 from resolving to season 1.
-        const media = opts.media;
-        const fallbackQuery = (opts.query || "").trim();
-        const candidates = AniListResolver.queries(media, fallbackQuery, 3);
+        const media = opts && opts.media;
+        const fallback = String((opts && opts.query) || "").trim();
+        const queries = AniListResolver.queries(media, fallback, 3);
         let results = [];
-        for (const candidate of candidates) {
-            results = await this.searchSite(candidate);
-            if (results.length > 0)
-                break;
+        for (const q of queries) {
+            results = await this.searchSite(q);
+            if (results.length) break;
         }
-        if (results.length === 0 && fallbackQuery && candidates.indexOf(fallbackQuery) === -1) {
-            results = await this.searchSite(fallbackQuery);
-        }
-        // Seanime passes the release year at the top level of SearchOptions.
-        const year = AniListResolver.yearOf(opts);
-        results = AniListResolver.rank(results, (r) => r.title, media, year);
-        if (opts.dub) {
-            const dubs = results.filter((r) => r.subOrDub === "dub");
-            if (dubs.length > 0) {
-                results = dubs.concat(results.filter((r) => r.subOrDub !== "dub"));
-            }
+        if (!results.length && fallback && queries.indexOf(fallback) < 0) results = await this.searchSite(fallback);
+        results = AniListResolver.rank(results, r => r.title, media, AniListResolver.yearOf(opts));
+        if (opts && opts.dub) {
+            const dubs = results.filter(r => r.subOrDub === "dub");
+            if (dubs.length) results = dubs.concat(results.filter(r => r.subOrDub !== "dub"));
         }
         return results;
     }
+    async getMainPage(page) {
+        const attrs = 'attributesToRetrieve=["name","date","doc_ref","episode_id","anime_id","episode_name","title","poster_uri","poster_url_aniList","type","tags","thumb_uri","comments_closed","filler","note"]';
+        const hits = await this.algoliaQuery("recent", attrs + "&hitsPerPage=30&page=" + Math.max(0, (page || 1) - 1) + "&query=");
+        return hits.map(h => this.hitToResult(h)).filter(Boolean);
+    }
+    animeIdFrom(value) {
+        const s = String(value || "");
+        const m = s.match(/\/watch\/([^?/#]+)/i);
+        if (m) return decodeURIComponent(m[1]);
+        const clean = s.split("?")[0].replace(/\/+$/, "");
+        return decodeURIComponent(clean.substring(clean.lastIndexOf("/") + 1));
+    }
+    fsString(v) { return v && typeof v.stringValue === "string" ? v.stringValue : ""; }
+    fsNumber(v, fallback) {
+        if (v && v.integerValue !== undefined) return parseInt(v.integerValue, 10) || fallback;
+        const n = parseInt(v && v.stringValue || "", 10);
+        return Number.isNaN(n) ? fallback : n;
+    }
     async findEpisodes(id) {
-        const targetUrl = CsCompat.fixUrl(id, this.mainUrl);
-        const { text: html } = await CsCompat.fetchWithMirrorFallback(targetUrl, this.mirrorDomains, { headers: this.defaultHeaders });
-        const $ = LoadDoc(html);
-        const episodes = [];
-        const epSelector = "ul.episodes li a, div.eplister ul li a, .ep-item a, a.ep-link";
-        const epNumSelector = ".epl-num, .ep-num";
-        $(epSelector).each((idx, el) => {
-            const rawHref = el.attr("href") || el.find("a").first().attr("href") || "";
-            if (!rawHref)
-                return;
-            const epUrl = CsCompat.fixUrl(rawHref, this.mainUrl);
-            const numAttr = el.attr("data-number") || el.attr("data-ep")
-                || el.find(epNumSelector).text() || el.text() || "";
-            const numMatch = String(numAttr).match(/(\d+(?:\.\d+)?)/);
-            const epNum = numMatch ? parseFloat(numMatch[1]) : idx + 1;
-            episodes.push({
-                id: epUrl,
-                number: epNum,
-                url: epUrl,
-                title: (el.attr("title") || el.text() || ("Episode " + epNum)).trim(),
-            });
+        const animeId = this.animeIdFrom(id);
+        if (!animeId) throw new Error("[AnimeWitcher] Missing anime ID: " + id);
+        const path = "anime_list/" + encodeURIComponent(animeId) + "/episodes_summery/summery";
+        const doc = await this.getJson(this.firestoreUrl(path));
+        const values = doc.fields && doc.fields.episodes && doc.fields.episodes.arrayValue &&
+            doc.fields.episodes.arrayValue.values || [];
+        const episodes = values.map((v, i) => {
+            const f = v.mapValue && v.mapValue.fields || {};
+            const docId = this.fsString(f.doc_id) || String(i + 1);
+            const translated = f.title_translated && f.title_translated.mapValue &&
+                f.title_translated.mapValue.fields && f.title_translated.mapValue.fields.ar;
+            const title = this.fsString(f.name) || this.fsString(translated) || ("الحلقة " + docId);
+            const number = this.fsNumber(f.number, parseInt(docId, 10) || i + 1);
+            const data = animeId + "|" + docId;
+            return { id: data, number: number, url: data, title: title };
         });
         episodes.sort((a, b) => a.number - b.number);
+        if (!episodes.length) throw new Error("[AnimeWitcher] Firestore returned no episodes for " + animeId);
         return episodes;
     }
+    async fsGet(path) { return await this.getJson(this.firestoreUrl(path)); }
+    async fetchServers(animeId, episodeId) {
+        const base = "anime_list/" + encodeURIComponent(animeId) + "/episodes/" + encodeURIComponent(episodeId);
+        const paths = [base + "/servers2/all_servers", base + "/servers"];
+        for (let i = 0; i < paths.length; i++) {
+            try {
+                const doc = await this.fsGet(paths[i]);
+                const values = doc.fields && doc.fields.servers && doc.fields.servers.arrayValue &&
+                    doc.fields.servers.arrayValue.values || [];
+                const servers = values.map(v => {
+                    const f = v.mapValue && v.mapValue.fields || {};
+                    return {
+                        name: this.fsString(f.name),
+                        quality: this.fsString(f.quality),
+                        link: this.fsString(f.link),
+                        originalLink: this.fsString(f.original_link),
+                        openBrowser: !!(f.open_browser && f.open_browser.booleanValue)
+                    };
+                }).filter(s => s.name && (s.link || s.originalLink));
+                if (servers.length) return servers;
+            } catch (e) {
+                console.warn("[AnimeWitcher] server path failed " + paths[i] + ": " + String(e));
+            }
+            if (i === 1) {
+                try {
+                    const res = await fetch(this.firestoreUrl(base + "/servers"));
+                    const json = await res.json();
+                    const docs = json.documents || [];
+                    const servers = docs.map(d => {
+                        const f = d.fields || {};
+                        return {
+                            name: this.fsString(f.name), quality: this.fsString(f.quality),
+                            link: this.fsString(f.link), originalLink: this.fsString(f.original_link),
+                            openBrowser: !!(f.open_browser && f.open_browser.booleanValue)
+                        };
+                    }).filter(s => s.name && (s.link || s.originalLink) && !(s.visible && s.visible.booleanValue === false));
+                    if (servers.length) return servers;
+                } catch (e) { console.warn("[AnimeWitcher] fallback server collection failed: " + String(e)); }
+            }
+        }
+        return [];
+    }
+    async serverWords(name) {
+        const key = String(name || "").toUpperCase();
+        if (this.wordCache[key]) return this.wordCache[key];
+        const words = {};
+        try {
+            const doc = await this.fsGet("Settings/servers/servers/" + encodeURIComponent(name));
+            const fields = doc.fields || {};
+            Object.keys(fields).forEach(k => { if (fields[k] && fields[k].stringValue) words[k] = fields[k].stringValue; });
+        } catch (e) {}
+        this.wordCache[key] = words;
+        return words;
+    }
+    between(s, a, b) {
+        if (!a || !b) return "";
+        const i = s.indexOf(a);
+        if (i < 0) return "";
+        const j = s.indexOf(b, i + a.length);
+        return j < 0 ? "" : s.slice(i + a.length, j);
+    }
+    async fetchText(url) {
+        const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+        if (!res || res.status >= 400) throw new Error("HTTP " + (res ? res.status : "no response") + " for " + url);
+        return await res.text();
+    }
+    async resolveServer(s) {
+        const name = String(s.name || "").toUpperCase();
+        const link = s.link || s.originalLink || "";
+        const words = await this.serverWords(s.name);
+        if (["MF", "ST", "MG", "BU"].indexOf(name) >= 0) return s.link || null;
+        if (name === "QI") return s.originalLink || s.link || null;
+        if (name === "PD") {
+            if (!link) return null;
+            try {
+                const html = await this.fetchText(link);
+                const og = /<meta property=["']og:video["'] content=["']([^"']+)["']/i.exec(html);
+                if (og) return og[1];
+                const dl = /(?:href=["'])(\/u\/[A-Za-z0-9_-]+)["']/i.exec(html) ||
+                    /(https?:\/\/pixeldrain\.com\/u\/[A-Za-z0-9_-]+)/i.exec(html);
+                if (dl) return dl[1].startsWith("http") ? dl[1] : "https://pixeldrain.com" + dl[1];
+            } catch (e) {}
+            return link;
+        }
+        if (name === "KF" && link) {
+            try {
+                const html = await this.fetchText(link);
+                const inner = this.between(html, words.word1, words.word2);
+                if (inner) return inner.startsWith("http") ? inner : "https://" + inner;
+            } catch (e) {}
+            return link;
+        }
+        if (name === "VT" && link) {
+            try {
+                const html = await this.fetchText(link);
+                const part1 = this.between(html, words.word1, words.word2);
+                if (!part1) return null;
+                const step2 = await this.fetchText("https://vidtube.one" + part1);
+                const part2 = this.between(step2, words.word3, words.word4);
+                return part2 ? "https://" + part2 : null;
+            } catch (e) { return null; }
+        }
+        return link || null;
+    }
     async findEpisodeServer(episode, server) {
-        const epUrl = CsCompat.fixUrl(episode.url || episode.id, this.mainUrl);
-        const { text: html } = await CsCompat.fetchWithMirrorFallback(epUrl, this.mirrorDomains, { headers: this.defaultHeaders });
-        const $ = LoadDoc(html);
-        const serverSelector = "iframe[src], div.server-item[data-embed], a[data-video], source[src]";
-        const candidateEmbeds = [];
-        $(serverSelector).each((_, el) => {
-            const rawEmbed = el.attr("data-embed") || el.attr("data-video") || el.attr("data-src")
-                || el.attr("src") || el.attr("href") || "";
-            if (!rawEmbed || rawEmbed.indexOf("javascript:") === 0 || rawEmbed === "#")
-                return;
-            const embedUrl = CsCompat.fixUrl(rawEmbed, this.mainUrl);
-            if (candidateEmbeds.indexOf(embedUrl) === -1) {
-                candidateEmbeds.push(embedUrl);
-            }
-        });
-        const requestedServer = (server && server !== "default") ? server.toLowerCase() : "default";
-        const preferred = candidateEmbeds.filter((u) => u.toLowerCase().indexOf(requestedServer) !== -1);
-        const ordered = preferred.concat(candidateEmbeds.filter((u) => preferred.indexOf(u) === -1));
+        const data = String((episode && (episode.url || episode.id)) || "");
+        const parts = data.split("|");
+        if (parts.length < 2) throw new Error("[AnimeWitcher] Invalid episode data: " + data);
+        const animeId = parts[0], episodeId = parts[1];
+        const servers = await this.fetchServers(animeId, episodeId);
+        if (!servers.length) throw new Error("[AnimeWitcher] No servers found for episode " + episodeId);
+        const rank = q => { const m = String(q || "").match(/(\d{3,4})/); return m ? parseInt(m[1], 10) : 0; };
+        servers.sort((a, b) => (a.name.toUpperCase() === "PD" ? -1 : b.name.toUpperCase() === "PD" ? 1 : rank(b.quality) - rank(a.quality)));
         const videoSources = [];
-        let headers = { ...this.defaultHeaders, Referer: epUrl };
-        for (const embedUrl of ordered) {
-            const extracted = await ExtractorDispatcher.resolve(embedUrl, epUrl, 0);
-            if (extracted.videoSources.length > 0) {
-                videoSources.push(...extracted.videoSources);
-                headers = { ...headers, ...extracted.headers };
+        let headers = { "Referer": this.mainUrl };
+        for (const s of servers) {
+            if (s.openBrowser) continue;
+            const finalUrl = await this.resolveServer(s);
+            if (!finalUrl || finalUrl.charAt(0) === "<") continue;
+            if (s.name.toUpperCase() === "KF" && /\.(m3u8|mp4)(\?|$)/i.test(finalUrl)) {
+                videoSources.push({ url: finalUrl, type: /\.m3u8/i.test(finalUrl) ? "m3u8" : "mp4",
+                    quality: rank(s.quality) ? rank(s.quality) + "p" : "auto", subtitles: [] });
+                continue;
+            }
+            try {
+                const extracted = await ExtractorDispatcher.resolve(finalUrl, this.mainUrl, 0);
+                if (extracted.videoSources && extracted.videoSources.length) {
+                    videoSources.push(...extracted.videoSources);
+                    headers = Object.assign(headers, extracted.headers || {});
+                }
+            } catch (e) {
+                console.warn("[AnimeWitcher] extractor failed (" + s.name + "): " + String(e));
             }
         }
-        if (videoSources.length === 0) {
-            const fallback = await ExtractorDispatcher.resolve(epUrl, this.mainUrl, 0);
-            videoSources.push(...fallback.videoSources);
-            headers = { ...headers, ...fallback.headers };
-        }
-        if (videoSources.length === 0) {
-            throw new Error("No playable video streams extracted for episode: " + epUrl);
-        }
-        return {
-            server: requestedServer,
-            headers,
-            videoSources,
-        };
+        if (!videoSources.length) throw new Error("[AnimeWitcher] Servers were found, but no playable stream could be extracted.");
+        return { server: server || "default", headers: headers, videoSources: videoSources };
     }
 }
