@@ -1,7 +1,7 @@
 {
   "id": "witanime",
   "name": "Witanime",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/witanime/manifest.json",
   "language": "javascript",
   "type": "onlinestream-provider",
@@ -13,5 +13,5 @@
   "lang": "ar",
   "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/witanime/main.js",
   "isDevelopment": false,
-  "notes": "Rebuilt against current WitAnime page structure. Cloudflare challenge bypass and every video host extractor are not guaranteed; device testing still required."
+  "notes": "Adds PX9 and YonaPlay server decoding and avoids repeated server resolution. Stream host compatibility still depends on the source page."
 }
