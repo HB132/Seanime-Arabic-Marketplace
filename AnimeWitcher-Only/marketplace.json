@@ -2,9 +2,9 @@
   {
     "id": "animewitcher",
     "name": "AnimeWitcher",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "author": "Abodabodd",
-    "description": "AnimeWitcher Arabic provider using its current Algolia catalogue and Firestore episode/server API.",
+    "description": "AnimeWitcher Arabic provider; episode lookup follows the original Algolia doc_ref/path flow.",
     "type": "onlinestream-provider",
     "language": "javascript",
     "lang": "ar",
