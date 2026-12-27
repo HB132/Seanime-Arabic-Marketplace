@@ -388,11 +388,75 @@ class ExtractorDispatcher {
     }
 }
 ExtractorDispatcher.MAX_DEPTH = 3;
+
+function witB64Text(value) {
+    try { return CryptoJS.enc.Base64.parse(String(value || "")).toString(CryptoJS.enc.Utf8); } catch (_) { return ""; }
+}
+function witB64Hex(value) {
+    try { return CryptoJS.enc.Base64.parse(String(value || "")).toString(CryptoJS.enc.Hex); } catch (_) { return ""; }
+}
+function witHexText(hex) {
+    try { return CryptoJS.enc.Hex.parse(hex).toString(CryptoJS.enc.Utf8); } catch (_) { return ""; }
+}
+function witDecodeEpisodes(html, baseUrl) {
+    const m = html.match(/var\s+processedEpisodeData\s*=\s*['"]([^'"]+)['"]/i);
+    if (m) {
+        const parts = m[1].split(".");
+        if (parts.length === 2) {
+            const data = witB64Text(parts[0]), key = witB64Text(parts[1]);
+            if (data && key) {
+                let json = "";
+                for (let i = 0; i < data.length; i++) json += String.fromCharCode(data.charCodeAt(i) ^ key.charCodeAt(i % key.length));
+                try {
+                    const arr = JSON.parse(json);
+                    if (Array.isArray(arr)) return arr.map((ep, i) => {
+                        const url = CsCompat.fixUrl(ep.url || ep.link || "", baseUrl);
+                        const n = parseFloat(ep.number || ep.episode || (i + 1)) || i + 1;
+                        return url ? { id: url, url, number: n, title: String(ep.title || ("الحلقة " + n)) } : null;
+                    }).filter(Boolean);
+                } catch (_) {}
+            }
+        }
+    }
+    const $ = LoadDoc(html), out = [];
+    $("div.episodes-card-container a, div.DivEpisodesContainer a").each((i, el) => {
+        const href = el.attr("href") || "";
+        if (!href) return;
+        const url = CsCompat.fixUrl(href, baseUrl), title = (el.text() || el.attr("title") || "").trim();
+        const n = title.match(/(\d+(?:\.\d+)?)/);
+        out.push({ id: url, url, number: n ? parseFloat(n[1]) : i + 1, title: title || ("الحلقة " + (i + 1)) });
+    });
+    const seen = new Set();
+    return out.filter(ep => !seen.has(ep.url) && seen.add(ep.url)).sort((a,b) => a.number-b.number);
+}
+function witLookup(reg, id) {
+    if (!reg || typeof reg !== "object") return null;
+    return Array.isArray(reg) ? (reg[parseInt(id, 10)] || null) : (reg[id] || reg[String(parseInt(id, 10))] || null);
+}
+function witDecodeResource(resource, offset) {
+    let raw = typeof resource === "string" ? resource : (resource && (resource.r || resource.resource || resource.data)) || "";
+    if (!raw) return "";
+    const hex = witB64Hex(String(raw).split("").reverse().join(""));
+    if (!hex) return "";
+    const cut = Math.max(0, Math.min(hex.length, (parseInt(offset, 10) || 0) * 2));
+    return witHexText(cut ? hex.slice(0, hex.length - cut) : hex).replace(/\0/g, "").trim();
+}
+function witOffset(config) {
+    try {
+        const idx = parseInt(witB64Text(config && config.k), 10);
+        return config && Array.isArray(config.d) && !isNaN(idx) ? (parseInt(config.d[idx], 10) || 0) : 0;
+    } catch (_) { return 0; }
+}
+
 class Provider {
     constructor() {
-        this.mainUrl = "https://www.4shared.com";
-        this.mirrorDomains = ["https://www.4shared.com", "https://www.4shared.com", "https://www.4shared.com", "https://www.4shared.com/web/embed/file"];
-        this.defaultHeaders = { "Referer": "https://www.4shared.com/" };
+        this.mainUrl = "https://witanime.you";
+        this.mirrorDomains = ["https://witanime.you", "https://witanime.pics"];
+        this.defaultHeaders = {
+            "Referer": "https://witanime.you/",
+            "User-Agent": "Mozilla/5.0 (Linux; Android 10; SM-G975F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+            "Accept-Language": "ar,en-US;q=0.9"
+        };
     }
     getEpisodeServers() {
         return this.getSettings().episodeServers;
@@ -404,28 +468,17 @@ class Provider {
         };
     }
     async searchSite(query) {
-        const queryEncoded = encodeURIComponent((query || "").trim());
-        const searchPath = "/search?keyword={query}".replace("{query}", queryEncoded);
-        const { text: html } = await CsCompat.fetchWithMirrorFallback(searchPath, this.mirrorDomains, { headers: this.defaultHeaders });
-        const $ = LoadDoc(html);
-        const itemSelector = "a[href*='/anime/']";
-        const titleSelector = "h3 a, .film-name a, .title, a";
-        const results = [];
-        $(itemSelector).each((_, el) => {
-            const titleEl = el.find(titleSelector).first();
-            const rawTitle = (titleEl.text() || el.attr("title") || el.text() || "").trim();
-            const rawHref = titleEl.attr("href") || el.find("a").first().attr("href") || el.attr("href") || "";
-            if (!rawTitle || !rawHref)
-                return;
-            const fullUrl = CsCompat.fixUrl(rawHref, this.mainUrl);
-            const isDubItem = /\b(dub|dubbed|dual[\s-]?audio)\b/i.test(rawTitle)
-                || /(^|[-/])dub([-/]|$)/i.test(fullUrl);
-            results.push({
-                id: fullUrl,
-                title: rawTitle,
-                url: fullUrl,
-                subOrDub: isDubItem ? "dub" : "sub",
-            });
+        const path = "/?search_param=animes&s=" + encodeURIComponent(String(query || "").trim());
+        const result = await CsCompat.fetchWithMirrorFallback(path, this.mirrorDomains, { headers: this.defaultHeaders });
+        const html = result.text, base = result.url || this.mainUrl;
+        if (/cf-browser-verification|just a moment|checking your browser/i.test(html)) throw new Error("WitAnime Cloudflare challenge blocked the request.");
+        const $ = LoadDoc(html), results = [];
+        $("div.anime-list-content div.anime-card-container, div.anime-card-container").each((_, el) => {
+            const a = el.find(".anime-card-title a").first();
+            const title = (a.text() || "").trim(), href = a.attr("href") || "";
+            if (!title || !href) return;
+            const url = CsCompat.fixUrl(href, base);
+            results.push({ id: url, title, url, subOrDub: /\b(dub|dubbed)\b/i.test(title) ? "dub" : "sub" });
         });
         return results;
     }
@@ -457,71 +510,46 @@ class Provider {
         return results;
     }
     async findEpisodes(id) {
-        const targetUrl = CsCompat.fixUrl(id, this.mainUrl);
-        const { text: html } = await CsCompat.fetchWithMirrorFallback(targetUrl, this.mirrorDomains, { headers: this.defaultHeaders });
-        const $ = LoadDoc(html);
-        const episodes = [];
-        const epSelector = "a[href*='/watch/'], a[href*='/anime/'], a[href*='/movie/']";
-        const epNumSelector = ".epl-num, .ep-num";
-        $(epSelector).each((idx, el) => {
-            const rawHref = el.attr("href") || el.find("a").first().attr("href") || "";
-            if (!rawHref)
-                return;
-            const epUrl = CsCompat.fixUrl(rawHref, this.mainUrl);
-            const numAttr = el.attr("data-number") || el.attr("data-ep")
-                || el.find(epNumSelector).text() || el.text() || "";
-            const numMatch = String(numAttr).match(/(\d+(?:\.\d+)?)/);
-            const epNum = numMatch ? parseFloat(numMatch[1]) : idx + 1;
-            episodes.push({
-                id: epUrl,
-                number: epNum,
-                url: epUrl,
-                title: (el.attr("title") || el.text() || ("Episode " + epNum)).trim(),
-            });
-        });
-        episodes.sort((a, b) => a.number - b.number);
+        const target = CsCompat.fixUrl(id, this.mainUrl);
+        const result = await CsCompat.fetchWithMirrorFallback(target, this.mirrorDomains, { headers: this.defaultHeaders });
+        if (/cf-browser-verification|just a moment|checking your browser/i.test(result.text)) throw new Error("WitAnime Cloudflare challenge blocked the episode list.");
+        const episodes = witDecodeEpisodes(result.text, result.url || target);
+        if (!episodes.length) throw new Error("WitAnime page loaded, but no episode data was found.");
         return episodes;
     }
     async findEpisodeServer(episode, server) {
         const epUrl = CsCompat.fixUrl(episode.url || episode.id, this.mainUrl);
-        const { text: html } = await CsCompat.fetchWithMirrorFallback(epUrl, this.mirrorDomains, { headers: this.defaultHeaders });
+        const result = await CsCompat.fetchWithMirrorFallback(epUrl, this.mirrorDomains, { headers: Object.assign({}, this.defaultHeaders, { "Referer": epUrl }) });
+        const html = result.text;
+        if (/cf-browser-verification|just a moment|checking your browser/i.test(html)) throw new Error("WitAnime Cloudflare challenge blocked episode servers.");
         const $ = LoadDoc(html);
-        const serverSelector = "iframe[src], div.server-item[data-embed], a[data-video], source[src]";
-        const candidateEmbeds = [];
-        $(serverSelector).each((_, el) => {
-            const rawEmbed = el.attr("data-embed") || el.attr("data-video") || el.attr("data-src")
-                || el.attr("src") || el.attr("href") || "";
-            if (!rawEmbed || rawEmbed.indexOf("javascript:") === 0 || rawEmbed === "#")
-                return;
-            const embedUrl = CsCompat.fixUrl(rawEmbed, this.mainUrl);
-            if (candidateEmbeds.indexOf(embedUrl) === -1) {
-                candidateEmbeds.push(embedUrl);
+        const zt = html.match(/var\s+_zT\s*=\s*["']([^"']+)["']/i), zv = html.match(/var\s+_zV\s*=\s*["']([^"']+)["']/i);
+        let registry = null, configs = null;
+        try { registry = JSON.parse(witB64Text(zt && zt[1])); } catch (_) {}
+        try { configs = JSON.parse(witB64Text(zv && zv[1])); } catch (_) {}
+        const links = [];
+        $("a.server-link[data-server-id], ul#episode-servers li a[data-url]").each((_, el) => {
+            const sid = el.attr("data-server-id"), dataUrl = el.attr("data-url") || "";
+            let link = sid && registry ? witDecodeResource(witLookup(registry, sid), witOffset(witLookup(configs, sid))) : "";
+            if (!link && /^https?:\/\//i.test(dataUrl)) link = dataUrl;
+            if (!link && dataUrl) {
+                const decoded = witB64Text(dataUrl);
+                if (/^https?:\/\//i.test(decoded)) link = decoded;
             }
+            if (link && /^https?:\/\//i.test(link) && links.indexOf(link) < 0) links.push(link);
         });
-        const requestedServer = (server && server !== "default") ? server.toLowerCase() : "default";
-        const preferred = candidateEmbeds.filter((u) => u.toLowerCase().indexOf(requestedServer) !== -1);
-        const ordered = preferred.concat(candidateEmbeds.filter((u) => preferred.indexOf(u) === -1));
         const videoSources = [];
-        let headers = { ...this.defaultHeaders, Referer: epUrl };
-        for (const embedUrl of ordered) {
-            const extracted = await ExtractorDispatcher.resolve(embedUrl, epUrl, 0);
-            if (extracted.videoSources.length > 0) {
-                videoSources.push(...extracted.videoSources);
-                headers = { ...headers, ...extracted.headers };
-            }
+        let headers = Object.assign({}, this.defaultHeaders, { "Referer": epUrl });
+        for (const link of links) {
+            try {
+                const extracted = await ExtractorDispatcher.resolve(link, epUrl, 0);
+                if (extracted.videoSources && extracted.videoSources.length) {
+                    videoSources.push(...extracted.videoSources);
+                    headers = Object.assign(headers, extracted.headers || {});
+                }
+            } catch (e) { console.error("WitAnime extraction failed: " + String(e)); }
         }
-        if (videoSources.length === 0) {
-            const fallback = await ExtractorDispatcher.resolve(epUrl, this.mainUrl, 0);
-            videoSources.push(...fallback.videoSources);
-            headers = { ...headers, ...fallback.headers };
-        }
-        if (videoSources.length === 0) {
-            throw new Error("No playable video streams extracted for episode: " + epUrl);
-        }
-        return {
-            server: requestedServer,
-            headers,
-            videoSources,
-        };
+        if (!videoSources.length) throw new Error("WitAnime episode page loaded, but no supported stream was extracted from its server links.");
+        return { server: server || "default", headers, videoSources };
     }
 }
