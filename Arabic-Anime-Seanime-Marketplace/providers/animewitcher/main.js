@@ -511,7 +511,7 @@ class Provider {
                 if (docRef) {
                     const prefix = "anime_list/";
                     const at = docRef.indexOf(prefix);
-                    return (at >= 0 ? docRef.slice(at + prefix.length) : docRef).replace(/^\\/+/, "");
+                    return (at >= 0 ? docRef.slice(at + prefix.length) : docRef).replace(/^\/+/, "");
                 }
                 const objectId = String(hit.objectID || hit.anime_id || "");
                 if (objectId) return objectId;
@@ -520,9 +520,9 @@ class Provider {
             }
         }
         // Fallback for older saved result IDs without a payload.
-        const m = raw.match(/\\/watch\\/([^?/#]+)/i);
+        const m = raw.match(/\/watch\/([^?/#]+)/i);
         if (m) return decodeURIComponent(m[1]);
-        const clean = raw.split("?")[0].replace(/\\/+$/, "");
+        const clean = raw.split("?")[0].replace(/\/+$/, "");
         return decodeURIComponent(clean.substring(clean.lastIndexOf("/") + 1));
     }
     fsString(v) { return v && typeof v.stringValue === "string" ? v.stringValue : ""; }
