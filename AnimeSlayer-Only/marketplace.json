@@ -44,7 +44,7 @@
   {
     "id": "animeblkom-hb132",
     "name": "AnimeBlkom",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "author": "HB132",
     "description": "Arabic AnimeBlkom provider for Seanime with mirror fallback, episode parsing and MP4/HLS extraction.",
     "type": "onlinestream-provider",
