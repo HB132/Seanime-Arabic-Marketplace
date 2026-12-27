@@ -523,12 +523,9 @@ class Provider {
         const { manifest, csrf } = await this.fetchSourceManifest(watchUrl);
         let sources = this.collectSources(manifest);
         const requested = String(server || "default").toLowerCase();
-        if (requested !== "default") {
-            const matching = sources.filter((item) => item.label.toLowerCase().indexOf(requested) >= 0);
-            if (matching.length) sources = matching;
-        }
 
-        // Original Japanese/subtitled streams first, then other-language and dubbed sources.
+        // Seanime calls this method once for each server configured by the provider.
+        // Resolve only the requested host, not every host for each call.
         sources.sort((a, b) => {
             const aDub = a.version === "dub" ? 1 : 0;
             const bDub = b.version === "dub" ? 1 : 0;
@@ -540,7 +537,19 @@ class Provider {
             const bHost = this.serverPriority(b.label);
             return aDownload - bDownload || aHost - bHost || aDub - bDub || aLang - bLang;
         });
-        sources = sources.slice(0, MAX_TOKENS_PER_EPISODE);
+
+        if (requested === "default") {
+            const preferred = sources.find((item) => !item.isDownload) || sources[0];
+            sources = preferred ? [preferred] : [];
+        } else {
+            const matching = sources.filter((item) => {
+                const label = item.label.toLowerCase();
+                if (requested === "videa") return label === "videa";
+                if (requested === "videas") return label === "videas";
+                return label.indexOf(requested) >= 0;
+            });
+            sources = matching.length ? [matching[0]] : [];
+        }
         if (!sources.length) throw new Error("WitAnime returned no playable servers for this episode.");
 
         const videoSources: VideoSource[] = [];
