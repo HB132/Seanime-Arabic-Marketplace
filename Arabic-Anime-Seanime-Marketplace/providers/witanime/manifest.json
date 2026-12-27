@@ -1,0 +1,17 @@
+{
+  "id": "witanime",
+  "name": "Witanime",
+  "version": "1.4.0",
+  "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/witanime/manifest.json",
+  "language": "javascript",
+  "type": "onlinestream-provider",
+  "description": "Automatically converted Cloudstream Witanime extension",
+  "author": "Abodabodd",
+  "icon": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ7AH2oC7LwumXRpHM8_WLpIFvDIfmS67jkjlhsCKpPaZdqcneigzUQX4g&s=10",
+  "website": "https://github.com/gcoderp/seanime-extensions/tree/main/src/onlinestream-provider/witanime",
+  "readme": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/witanime/README.md",
+  "lang": "ar",
+  "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/witanime/main.js",
+  "isDevelopment": false,
+  "notes": "Adapted upstream Seanime conversion, with getEpisodeServers() compatibility alias. Upstream status NEEDS_REVIEW; not yet device-tested."
+}
