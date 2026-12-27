@@ -100,7 +100,7 @@ class Provider {
         }
 
         const opening = text.slice(0, 8000);
-        if (/<title[^>]*>\\s*(?:just a moment|access denied|attention required|captcha)/i.test(opening) ||
+        if (/<title[^>]*>\s*(?:just a moment|access denied|attention required|captcha)/i.test(opening) ||
             /cf-chl-|__cf_chl_/i.test(opening)) {
             return await retryPlain("Cloudflare/access challenge returned instead of page content");
         }
