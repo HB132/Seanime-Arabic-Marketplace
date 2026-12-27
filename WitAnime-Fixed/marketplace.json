@@ -1,0 +1,16 @@
+[
+  {
+    "id": "witanime-volt-fixed",
+    "name": "WitAnime (Gate Fix)",
+    "version": "1.0.1",
+    "author": "HB132",
+    "description": "WitAnime Arabic provider with no-referrer gate requests and explicit redirect resolution.",
+    "type": "onlinestream-provider",
+    "language": "typescript",
+    "lang": "ar",
+    "icon": "https://witanime.site/favicon-32.png",
+    "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Fixed/providers/witanime/manifest.json",
+    "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Fixed/providers/witanime/main.ts",
+    "website": "https://witanime.site"
+  }
+]
