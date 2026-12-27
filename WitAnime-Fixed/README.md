@@ -1,0 +1,19 @@
+# WitAnime (Gate Fix) for Seanime
+
+A focused repair of VoltNR7's WitAnime 1.0.0 TypeScript provider.
+
+## What changed in 1.0.1
+- Removed the `Referer` header from the `stream-gate` request. WitAnime's current upstream implementation explicitly opens this gate with no referrer.
+- Uses Seanime's supported `redirect: "manual"` fetch option to capture the gate's `Location` response header and resolve the external hoster.
+- Resolves relative iframe/redirect URLs against the gate page, not the Witanime homepage.
+- Logs an individual host extraction failure instead of silently discarding all diagnostics.
+
+## Install
+Add this one-provider marketplace URL in Seanime:
+
+`https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Fixed/marketplace.json`
+
+Then install **WitAnime (Gate Fix)**.
+
+## Important limitation
+This fixes the missing no-referrer/redirect behavior in the gate stage. It does not add Android WebView support to Seanime's Goja runtime. If WitAnime refuses the initial HTTP request to its watch page or `/sources` endpoint, the provider may still fail at that earlier stage. Playback has not been live-tested inside the user's Seanime installation.
