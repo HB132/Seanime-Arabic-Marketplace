@@ -2,9 +2,9 @@
   {
     "id": "witanime",
     "name": "WitAnime",
-    "version": "1.1.4",
+    "version": "1.1.5",
     "author": "HB132",
-    "description": "WitAnime — diagnostic build matching Seanime's Chrome 120 identity and using one default server.",
+    "description": "WitAnime — diagnostic build matching Seanime's ChromeDP browser fallback for the current WitAnime player.",
     "type": "onlinestream-provider",
     "language": "typescript",
     "lang": "ar",
