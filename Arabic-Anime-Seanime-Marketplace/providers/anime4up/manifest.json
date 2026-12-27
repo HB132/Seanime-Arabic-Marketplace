@@ -1,0 +1,17 @@
+{
+  "id": "anime4up",
+  "name": "Anime4up",
+  "version": "1.4.0",
+  "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime4up/manifest.json",
+  "language": "javascript",
+  "type": "onlinestream-provider",
+  "description": "Automatically converted Cloudstream Anime4up extension",
+  "author": "Abodabodd",
+  "icon": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTkVDfHjqUpRyrWJjW8wUHH87BhSO6B9uxI-B80sAy_AQ&s=10",
+  "website": "https://github.com/gcoderp/seanime-extensions/tree/main/src/onlinestream-provider/anime4up",
+  "readme": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime4up/README.md",
+  "lang": "ar",
+  "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime4up/main.js",
+  "isDevelopment": false,
+  "notes": "JavaScript payload adapted for Seanime compatibility by including both getEpisodeServers() and getSettings(). Original upstream conversion is marked NEEDS_REVIEW; playback is not yet device-tested."
+}
