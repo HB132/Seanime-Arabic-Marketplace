@@ -75,7 +75,8 @@ class CsCompat {
             try {
                 const res = await fetch(targetUrl, options);
                 const text = await res.text();
-                if (res.status < 500 && !text.includes("cf-browser-verification")) {
+                const blocked = /cf-browser-verification|cf-chl-|just a moment|checking your browser|verify you are human|enable javascript/i.test(text);
+                if (res.status >= 200 && res.status < 400 && !blocked) {
                     return { text, url: targetUrl, status: res.status };
                 }
             }
@@ -448,6 +449,101 @@ function witOffset(config) {
     } catch (_) { return 0; }
 }
 
+function witCleanBase64(value) {
+    return String(value || "").replace(/[^A-Za-z0-9+/=]/g, "");
+}
+function witHexUtf8(hex) {
+    try { return CryptoJS.enc.Hex.parse(hex).toString(CryptoJS.enc.Utf8); } catch (_) { return ""; }
+}
+function witXorHexUtf8(hex, secretHex) {
+    if (!hex || !secretHex) return "";
+    const input = hex.replace(/[^0-9a-f]/gi, "");
+    const key = secretHex.replace(/[^0-9a-f]/gi, "");
+    if (!input || !key || input.length % 2) return "";
+    let out = "";
+    const count = input.length / 2, keyCount = Math.floor(key.length / 2);
+    if (!keyCount) return "";
+    for (let i = 0; i < count; i++) {
+        const a = parseInt(input.slice(i * 2, i * 2 + 2), 16);
+        const b = parseInt(key.slice((i % keyCount) * 2, (i % keyCount) * 2 + 2), 16);
+        out += (a ^ b).toString(16).padStart(2, "0");
+    }
+    return witHexUtf8(out);
+}
+function witParsePx9(html) {
+    const mr = /var\s+_m\s*=\s*\{\s*["']r["']\s*:\s*["']([^"']+)["']/.exec(html);
+    const xList = [];
+    const xBody = /var\s+_x\s*=\s*\[(.*?)\]\s*;/s.exec(html);
+    if (xBody) {
+        const re = /["']([^"']*)["']/g;
+        let m;
+        while ((m = re.exec(xBody[1])) !== null) xList.push(m[1] || "");
+    }
+    const pMap = {};
+    const pRe = /var\s+(_p\d+)\s*=\s*\[(.*?)\]\s*;/gs;
+    let p;
+    while ((p = pRe.exec(html)) !== null) {
+        const items = [], re = /["']([^"']*)["']/g;
+        let q;
+        while ((q = re.exec(p[2])) !== null) items.push(q[1] || "");
+        pMap[p[1]] = items;
+    }
+    return { secret: mr ? witB64Hex(mr[1]) : "", xList, pMap };
+}
+function witDecryptPx9(parsed) {
+    if (!parsed || !parsed.secret) return [];
+    const out = [], count = Math.max(parsed.xList.length, Object.keys(parsed.pMap).length);
+    for (let i = 0; i < count; i++) {
+        const chunks = parsed.pMap["_p" + i];
+        if (!chunks || !chunks.length) continue;
+        let sequence = null;
+        if (i < parsed.xList.length) {
+            const seqText = witXorHexUtf8(parsed.xList[i], parsed.secret);
+            try {
+                const value = JSON.parse(seqText);
+                if (Array.isArray(value) && value.every(n => typeof n === "number")) sequence = value;
+            } catch (_) {}
+        }
+        const decoded = chunks.map(chunk => witXorHexUtf8(chunk, parsed.secret));
+        let joined;
+        if (sequence && sequence.length === decoded.length) {
+            const placed = new Array(decoded.length).fill("");
+            decoded.forEach((value, index) => {
+                const pos = sequence[index];
+                if (Number.isInteger(pos) && pos >= 0 && pos < placed.length) placed[pos] = value;
+                else {
+                    const free = placed.indexOf("");
+                    if (free >= 0) placed[free] = value;
+                }
+            });
+            joined = placed.join("");
+        } else joined = decoded.join("");
+        joined = joined.replace(/\0/g, "").trim();
+        if (joined) out.push(joined);
+    }
+    return out;
+}
+async function witDecodeYonaplay(url, referer) {
+    try {
+        const res = await fetch(url, { headers: {
+            "Referer": referer || url,
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept-Language": "ar,en-US;q=0.9"
+        }});
+        const html = await res.text();
+        if (res.status >= 400 || /just a moment|checking your browser|cf-chl-/i.test(html)) return [];
+        const out = [], re = /go_to_player\(['"]([^'"]+)['"]\)[\s\S]*?<span>([^<]+)<\/span>/g;
+        let m;
+        while ((m = re.exec(html)) !== null) {
+            let encoded = witCleanBase64(m[1]);
+            while (encoded.length % 4) encoded += "=";
+            const decoded = witB64Text(encoded).trim();
+            if (decoded && /^https?:\/\//i.test(decoded)) out.push(decoded);
+        }
+        return out;
+    } catch (_) { return []; }
+}
+
 class Provider {
     constructor() {
         this.mainUrl = "https://witanime.you";
@@ -463,7 +559,7 @@ class Provider {
     }
     getSettings() {
         return {
-            episodeServers: ["default", "vidstreaming", "streamwish", "mp4upload"],
+            episodeServers: ["default"],
             supportsDub: true,
         };
     }
@@ -471,13 +567,18 @@ class Provider {
         const path = "/?search_param=animes&s=" + encodeURIComponent(String(query || "").trim());
         const result = await CsCompat.fetchWithMirrorFallback(path, this.mirrorDomains, { headers: this.defaultHeaders });
         const html = result.text, base = result.url || this.mainUrl;
-        if (/cf-browser-verification|just a moment|checking your browser/i.test(html)) throw new Error("WitAnime Cloudflare challenge blocked the request.");
-        const $ = LoadDoc(html), results = [];
+        if (/cf-browser-verification|cf-chl-|just a moment|checking your browser|verify you are human/i.test(html)) throw new Error("WitAnime Cloudflare challenge blocked the request.");
+        const $ = LoadDoc(html), results = [], seen = new Set();
         $("div.anime-list-content div.anime-card-container, div.anime-card-container").each((_, el) => {
-            const a = el.find(".anime-card-title a").first();
-            const title = (a.text() || "").trim(), href = a.attr("href") || "";
+            const posterLink = el.find("div.anime-card-poster a").first();
+            const titleLink = el.find("div.anime-card-title h3 a").first();
+            const fallbackLink = el.find(".anime-card-title a, a.overlay").first();
+            const href = posterLink.attr("href") || titleLink.attr("href") || fallbackLink.attr("href") || "";
+            const title = (titleLink.text() || fallbackLink.text() || posterLink.attr("title") || "").trim();
             if (!title || !href) return;
             const url = CsCompat.fixUrl(href, base);
+            if (seen.has(url)) return;
+            seen.add(url);
             results.push({ id: url, title, url, subOrDub: /\b(dub|dubbed)\b/i.test(title) ? "dub" : "sub" });
         });
         return results;
@@ -521,35 +622,68 @@ class Provider {
         const epUrl = CsCompat.fixUrl(episode.url || episode.id, this.mainUrl);
         const result = await CsCompat.fetchWithMirrorFallback(epUrl, this.mirrorDomains, { headers: Object.assign({}, this.defaultHeaders, { "Referer": epUrl }) });
         const html = result.text;
-        if (/cf-browser-verification|just a moment|checking your browser/i.test(html)) throw new Error("WitAnime Cloudflare challenge blocked episode servers.");
-        const $ = LoadDoc(html);
+        if (/cf-browser-verification|cf-chl-|just a moment|checking your browser|verify you are human/i.test(html)) throw new Error("WitAnime Cloudflare challenge blocked episode servers.");
         const zt = html.match(/var\s+_zT\s*=\s*["']([^"']+)["']/i), zv = html.match(/var\s+_zV\s*=\s*["']([^"']+)["']/i);
         let registry = null, configs = null;
         try { registry = JSON.parse(witB64Text(zt && zt[1])); } catch (_) {}
         try { configs = JSON.parse(witB64Text(zv && zv[1])); } catch (_) {}
-        const links = [];
-        $("a.server-link[data-server-id], ul#episode-servers li a[data-url]").each((_, el) => {
-            const sid = el.attr("data-server-id"), dataUrl = el.attr("data-url") || "";
+        const mParts = [1, 2, 3, 4].map(n => new RegExp("_m" + n + "\\s*=\\s*[\\"']([^\\"']+)[\\"']").exec(html)?.[1] || "");
+        const frameworkHash = mParts.every(Boolean) ? mParts.join("") : "9933bd27-92ea-4ee9-807d-e612029d6318";
+        const links = [], seen = new Set();
+        const addLink = link => {
+            if (!link || !/^https?:\/\//i.test(link) || seen.has(link)) return;
+            seen.add(link);
+            if (link.includes("yonaplay.net/embed.php") && !link.includes("apiKey=")) link += (link.includes("?") ? "&" : "?") + "apiKey=" + frameworkHash;
+            links.push(link);
+        };
+        const $ = LoadDoc(html);
+        $("a.server-link, ul#episode-servers li a[data-url]").each((_, el) => {
+            const sid = el.attr("data-server-id") || "";
+            const dataUrl = el.attr("data-url") || "";
             let link = sid && registry ? witDecodeResource(witLookup(registry, sid), witOffset(witLookup(configs, sid))) : "";
             if (!link && /^https?:\/\//i.test(dataUrl)) link = dataUrl;
             if (!link && dataUrl) {
                 const decoded = witB64Text(dataUrl);
                 if (/^https?:\/\//i.test(decoded)) link = decoded;
             }
-            if (link && /^https?:\/\//i.test(link) && links.indexOf(link) < 0) links.push(link);
+            if (!link) {
+                const href = el.attr("href") || "";
+                if (/^https?:\/\//i.test(href)) link = href;
+            }
+            addLink(link);
         });
+        const px9 = witParsePx9(html);
+        for (const decrypted of witDecryptPx9(px9)) {
+            const index = decrypted.indexOf("http");
+            const link = (index >= 0 ? decrypted.slice(index) : decrypted).replace(/\0/g, "").trim();
+            addLink(link);
+        }
+
         const videoSources = [];
         let headers = Object.assign({}, this.defaultHeaders, { "Referer": epUrl });
-        for (const link of links) {
+        const visited = new Set();
+        const extractLink = async link => {
+            if (!link || visited.has(link) || link.includes("mega.nz")) return;
+            visited.add(link);
+            if (link.includes("yonaplay.net")) {
+                const decodedLinks = await witDecodeYonaplay(link, epUrl);
+                if (decodedLinks.length) {
+                    for (const decoded of decodedLinks) await extractLink(decoded);
+                    return;
+                }
+            }
             try {
                 const extracted = await ExtractorDispatcher.resolve(link, epUrl, 0);
                 if (extracted.videoSources && extracted.videoSources.length) {
                     videoSources.push(...extracted.videoSources);
                     headers = Object.assign(headers, extracted.headers || {});
                 }
-            } catch (e) { console.error("WitAnime extraction failed: " + String(e)); }
-        }
-        if (!videoSources.length) throw new Error("WitAnime episode page loaded, but no supported stream was extracted from its server links.");
+            } catch (e) {
+                console.error("WitAnime extraction failed for " + link + ": " + String(e));
+            }
+        };
+        for (const link of links) await extractLink(link);
+        if (!videoSources.length) throw new Error("WitAnime episode page loaded, but no playable stream was extracted. Check the server links or host extractor.");
         return { server: server || "default", headers, videoSources };
     }
 }
