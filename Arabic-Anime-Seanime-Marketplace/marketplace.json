@@ -86,7 +86,7 @@
   {
     "id": "witanime",
     "name": "Witanime",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "author": "Abodabodd",
     "description": "WitAnime Arabic provider rebuilt with episode and server decoding.",
     "type": "onlinestream-provider",
