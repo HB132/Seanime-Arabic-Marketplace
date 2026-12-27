@@ -1,0 +1,771 @@
+/**
+ * WitAnime provider for Seanime.
+ * Updated for https://witanime.site and the current AniSource layout.
+ *
+ * Important implementation notes:
+ * - The site checks the Chromium client-hint version on the /sources request.
+ * - The stream/download gate must be requested without a Referer and with redirects
+ *   handled manually. Cookies are only sent back to witanime.site.
+ * - The site applies a fairly strict request limit, so this provider resolves at most
+ *   five source tokens for one episode.
+ */
+
+const BASE_URL = "https://witanime.site";
+const CHROME_MAJOR = "131";
+const USER_AGENT =
+    `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_MAJOR}.0.0.0 Safari/537.36`;
+const SEC_CH_UA =
+    `"Google Chrome";v="${CHROME_MAJOR}", "Not/A)Brand";v="24", "Chromium";v="${CHROME_MAJOR}"`;
+const TOKEN_RE = /^[a-f0-9]{64}$/i;
+const MAX_TOKENS_PER_EPISODE = 5;
+const MAX_SITE_REQUESTS_PER_MINUTE = 15;
+const MAX_EXTRACT_DEPTH = 3;
+const VIDEA_STUPID_KEY = "xHb0ZvME5q8CBcoQi6AngerDu3FGO9fkUlwPmLVY_RTzj2hJIS4NasXWKy1td7p";
+
+type WitSource = {
+    quality: string;
+    label: string;
+    token: string;
+    version: string;
+    lang: string;
+    isDownload: boolean;
+};
+
+type ResolvedVideo = {
+    url: string;
+    type: VideoSourceType;
+    quality: string;
+    subtitles: VideoSubtitle[];
+};
+
+class Provider {
+    private cookies: Record<string, string> = {};
+    private recentSiteRequests: number[] = [];
+
+    getSettings(): Settings {
+        return {
+            episodeServers: ["default", "Videa", "Yonaplay", "Hgcloud", "Mp4upload", "Mega", "Uqload"],
+            supportsDub: true,
+        };
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private isWitAnimeUrl(url: string): boolean {
+        return /^https?:\/\/(?:www\.)?witanime\.site(?::\d+)?(?:\/|$)/i.test(url);
+    }
+
+    private cookieHeader(): string {
+        return Object.keys(this.cookies)
+            .map((key) => `${key}=${this.cookies[key]}`)
+            .join("; ");
+    }
+
+    private saveCookies(res: FetchResponse, requestUrl: string): void {
+        if (!this.isWitAnimeUrl(requestUrl) || !res.cookies) return;
+        for (const key of Object.keys(res.cookies)) {
+            this.cookies[key] = res.cookies[key];
+        }
+    }
+
+    private async waitForSiteSlot(url: string): Promise<void> {
+        if (!this.isWitAnimeUrl(url)) return;
+        let now = Date.now();
+        this.recentSiteRequests = this.recentSiteRequests.filter((time) => now - time < 60000);
+        if (this.recentSiteRequests.length >= MAX_SITE_REQUESTS_PER_MINUTE) {
+            const delay = Math.max(250, 60050 - (now - this.recentSiteRequests[0]));
+            $sleep(delay);
+            now = Date.now();
+            this.recentSiteRequests = this.recentSiteRequests.filter((time) => now - time < 60000);
+        }
+        this.recentSiteRequests.push(Date.now());
+    }
+
+    private async request(url: string, config: any = {}): Promise<FetchResponse> {
+        const referer: string | undefined = config.referer;
+        const noReferer: boolean = config.noReferer === true;
+        const headers: Record<string, string> = {
+            "User-Agent": USER_AGENT,
+            "Accept-Language": "ar,en-US;q=0.9,en;q=0.8",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        };
+
+        // These client hints deliberately use the same Chrome version as User-Agent.
+        // They are required by the current WIT ANIME /sources endpoint.
+        if (this.isWitAnimeUrl(url)) {
+            headers["Sec-CH-UA"] = SEC_CH_UA;
+            headers["Sec-CH-UA-Mobile"] = "?0";
+            headers["Sec-CH-UA-Platform"] = '"Windows"';
+        }
+
+        if (config.headers) {
+            for (const key of Object.keys(config.headers)) headers[key] = config.headers[key];
+        }
+        if (referer) headers["Referer"] = referer;
+        if (noReferer) delete headers["Referer"];
+
+        // Never send the site's session cookies to an external video host.
+        if (this.isWitAnimeUrl(url)) {
+            const cookie = this.cookieHeader();
+            if (cookie) headers["Cookie"] = cookie;
+        }
+
+        await this.waitForSiteSlot(url);
+        const options: any = {
+            method: config.method || "GET",
+            headers,
+            timeout: config.timeout || 30,
+        };
+        if (config.body !== undefined) options.body = config.body;
+        if (config.redirect) options.redirect = config.redirect;
+
+        const res = await fetch(url, options);
+        this.saveCookies(res, url);
+        return res;
+    }
+
+    private absolute(rawUrl: string, base: string = BASE_URL): string {
+        const value = String(rawUrl || "").trim().replace(/&amp;/g, "&").replace(/\\\//g, "/");
+        if (!value) return "";
+        if (/^https?:\/\//i.test(value)) return value;
+        if (value.startsWith("//")) return "https:" + value;
+        const origin = (base.match(/^(https?:\/\/[^/]+)/i) || ["", BASE_URL])[1];
+        if (value.startsWith("/")) return origin + value;
+        const directory = base.substring(0, base.lastIndexOf("/") + 1);
+        return directory + value;
+    }
+
+    private responseHeader(res: FetchResponse, name: string): string {
+        const headers = res.headers || {};
+        const lower = name.toLowerCase();
+        for (const key of Object.keys(headers)) {
+            if (key.toLowerCase() === lower) return String(headers[key] || "");
+        }
+        return "";
+    }
+
+    private statusError(action: string, res: FetchResponse): Error {
+        if (res.status === 404 && action.indexOf("sources") >= 0) {
+            return new Error(
+                "WitAnime returned 404 for its source list. The site may have changed its browser check; try again after updating Seanime/System WebView.",
+            );
+        }
+        if (res.status === 429) {
+            return new Error("WitAnime is rate-limiting requests. Wait a minute before trying another episode.");
+        }
+        return new Error(`WitAnime ${action} failed: HTTP ${res.status} ${res.statusText || ""}`.trim());
+    }
+
+    private pageDoc(html: string): DocSelectionFunction {
+        return LoadDoc(String(html || ""));
+    }
+
+    private textOf(el: any): string {
+        return String(el && el.text ? el.text() : "").replace(/\s+/g, " ").trim();
+    }
+
+    private normalizeTitle(value: string): string {
+        let text = String(value || "").toLowerCase();
+        if (typeof text.normalize === "function") {
+            text = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        }
+        return text.replace(/[^a-z0-9\u0600-\u06ff]+/g, " ").replace(/\s+/g, " ").trim();
+    }
+
+    private titleScore(a: string, b: string): number {
+        const left = this.normalizeTitle(a).split(" ").filter(Boolean);
+        const right = this.normalizeTitle(b).split(" ").filter(Boolean);
+        if (!left.length || !right.length) return 0;
+        let hits = 0;
+        const pool = right.slice();
+        for (const word of left) {
+            const index = pool.indexOf(word);
+            if (index >= 0) {
+                hits++;
+                pool.splice(index, 1);
+            }
+        }
+        return (2 * hits) / (left.length + right.length);
+    }
+
+    private inferQuality(value: string): string {
+        const upper = String(value || "").toUpperCase();
+        if (/4K|2160/.test(upper)) return "2160p";
+        if (/FHD|1080/.test(upper)) return "1080p";
+        if (/HD|720/.test(upper)) return "720p";
+        if (/SD|480/.test(upper)) return "480p";
+        const match = upper.match(/(360|480|720|1080|1440|2160)P?/);
+        return match ? `${match[1]}p` : "auto";
+    }
+
+    private inferVideoType(url: string): VideoSourceType {
+        if (/\.m3u8(?:\?|$)/i.test(url)) return "m3u8";
+        if (/\.(?:mp4|mkv|webm)(?:\?|$)/i.test(url)) return "mp4";
+        return "unknown";
+    }
+
+    private isDirectVideo(url: string): boolean {
+        return /\.(?:m3u8|mp4|mkv|webm)(?:\?|$)/i.test(url);
+    }
+
+    private subtitleList(html: string): VideoSubtitle[] {
+        const $ = this.pageDoc(html);
+        const out: VideoSubtitle[] = [];
+        $("track[src], track[data-src]").each((_index: number, el: any) => {
+            const raw = el.attr("src") || el.attr("data-src") || "";
+            if (!raw) return;
+            const lang = el.attr("srclang") || el.attr("label") || "ar";
+            out.push({
+                id: `sub-${out.length}`,
+                url: this.absolute(raw),
+                language: lang,
+                isDefault: el.attr("default") !== undefined || out.length === 0,
+            });
+        });
+        return out;
+    }
+
+    private normalizeMediaUrl(raw: string): string {
+        let url = String(raw || "").trim();
+        url = url.replace(/\\\//g, "/").replace(/&amp;/g, "&").replace(/\\u0026/g, "&");
+        url = url.replace(/^\["']|["']\]$/g, "");
+        return url;
+    }
+
+    // ---------------------------------------------------------------- search
+
+    private async searchSite(query: string, opts: SearchOptions): Promise<SearchResult[]> {
+        const url = `${BASE_URL}/search?q=${encodeURIComponent(query)}`;
+        const res = await this.request(url, { referer: BASE_URL + "/" });
+        if (!res.ok) return [];
+
+        const $ = this.pageDoc(res.text());
+        const results: SearchResult[] = [];
+        const seen = new Set<string>();
+        const format = String(opts.media && opts.media.format ? opts.media.format : "").toUpperCase();
+        let cards = $("div[data-preview-card] > a[href]");
+        if (!cards || cards.length === 0) cards = $("a[href*='/anime/'], a[href*='/movie/']");
+
+        cards.each((_index: number, el: any) => {
+            const href = el.attr("href") || "";
+            if (!href) return;
+            const fullUrl = this.absolute(href);
+            if (seen.has(fullUrl)) return;
+            const isMovie = /\/movie\//i.test(fullUrl);
+            if (format === "MOVIE" && !isMovie) return;
+            if (format !== "MOVIE" && isMovie && opts.media && (opts.media.episodeCount || 0) > 1) return;
+
+            const heading = el.find("h3").first();
+            const image = el.find("img").first();
+            let title = this.textOf(heading);
+            if (!title && image && image.length) title = image.attr("alt") || "";
+            if (!title) title = this.textOf(el);
+            if (!title) return;
+
+            seen.add(fullUrl);
+            results.push({
+                id: fullUrl,
+                title,
+                url: fullUrl,
+                subOrDub: /\b(dub|dubbed|مدبلج)\b/i.test(title) ? "dub" : "sub",
+            });
+        });
+
+        const titles = [opts.query];
+        if (opts.media) {
+            titles.push(opts.media.romajiTitle || "", opts.media.englishTitle || "");
+            if (opts.media.synonyms) titles.push(...opts.media.synonyms);
+        }
+        results.sort((a, b) => {
+            const score = (item: SearchResult) => Math.max(...titles.filter(Boolean).map((t) => this.titleScore(item.title, t)), 0);
+            return score(b) - score(a);
+        });
+        return results.slice(0, 40);
+    }
+
+    async search(opts: SearchOptions): Promise<SearchResult[]> {
+        const query = String(opts && opts.query ? opts.query : "").trim();
+        if (!query) return [];
+        const candidates: string[] = [query];
+        if (opts.media) {
+            [opts.media.romajiTitle, opts.media.englishTitle, ...(opts.media.synonyms || [])].forEach((title) => {
+                if (title && !candidates.some((existing) => existing.toLowerCase() === title.toLowerCase())) {
+                    candidates.push(title);
+                }
+            });
+        }
+
+        for (const candidate of candidates.slice(0, 3)) {
+            const results = await this.searchSite(candidate, opts);
+            if (results.length) return results;
+        }
+        return [];
+    }
+
+    // -------------------------------------------------------------- episodes
+
+    async findEpisodes(id: string): Promise<EpisodeDetails[]> {
+        const animeUrl = this.absolute(id);
+        const res = await this.request(animeUrl, { referer: BASE_URL + "/" });
+        if (!res.ok) throw this.statusError("anime page", res);
+
+        const html = res.text();
+        const $ = this.pageDoc(html);
+        const episodes: EpisodeDetails[] = [];
+        const seen = new Set<string>();
+        let links = $("div[data-episode-list] a[href*='/watch/']");
+        if (!links || links.length === 0) links = $("a[href*='/watch/']");
+
+        links.each((_index: number, el: any) => {
+            const href = el.attr("href") || "";
+            if (!href) return;
+            const episodeUrl = this.absolute(href, animeUrl);
+            if (seen.has(episodeUrl)) return;
+            const numberMatch = episodeUrl.match(/\/(\d+(?:\.\d+)?)\/?(?:[?#].*)?$/);
+            if (!numberMatch) return;
+            const number = parseFloat(numberMatch[1]);
+            const label = this.textOf(el);
+            episodes.push({
+                id: episodeUrl,
+                number,
+                url: episodeUrl,
+                title: label || `الحلقة ${numberMatch[1]}`,
+            });
+            seen.add(episodeUrl);
+        });
+
+        if (episodes.length) {
+            episodes.sort((a, b) => a.number - b.number);
+            return episodes;
+        }
+
+        // Movies have one watch link rather than an episode list.
+        const movie = $("a[href*='/watch/movie/']").first();
+        if (movie && movie.length) {
+            const href = movie.attr("href") || "";
+            if (href) {
+                const movieUrl = this.absolute(href, animeUrl);
+                return [{ id: movieUrl, number: 1, url: movieUrl, title: "فيلم" }];
+            }
+        }
+        return [];
+    }
+
+    // ----------------------------------------------------------- source list
+
+    private async fetchSourceManifest(watchUrl: string): Promise<{ manifest: any; csrf: string }> {
+        const page = await this.request(watchUrl, { referer: BASE_URL + "/" });
+        if (!page.ok) throw this.statusError("episode page", page);
+        const html = page.text();
+        const $ = this.pageDoc(html);
+        const csrfElement = $("meta[name='csrf-token']").first();
+        const csrf = csrfElement && csrfElement.length ? String(csrfElement.attr("content") || "") : "";
+        if (!csrf) throw new Error("WitAnime episode page did not contain a CSRF token.");
+
+        const sourceMatch = html.match(/sourcesUrl\s*:\s*['"]([^'"]+)['"]/i);
+        const rawSourceUrl = sourceMatch ? sourceMatch[1].replace(/\\\//g, "/") : watchUrl.replace(/\/+$/, "") + "/sources";
+        const sourcesUrl = this.absolute(rawSourceUrl, watchUrl);
+        if (!this.isWitAnimeUrl(sourcesUrl)) {
+            throw new Error("WitAnime returned a source endpoint outside its own domain; request stopped for session safety.");
+        }
+
+        const response = await this.request(sourcesUrl, {
+            method: "POST",
+            body: "",
+            referer: watchUrl,
+            headers: {
+                "X-CSRF-TOKEN": csrf,
+                "Accept": "application/json, text/plain, */*",
+                "Origin": BASE_URL,
+                "X-Requested-With": "XMLHttpRequest",
+                "Sec-Fetch-Dest": "empty",
+                "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        });
+        if (!response.ok) throw this.statusError("sources endpoint", response);
+
+        let manifest: any;
+        try {
+            manifest = JSON.parse(response.text());
+        } catch (_error) {
+            throw new Error("WitAnime returned an unreadable source manifest.");
+        }
+        return { manifest, csrf };
+    }
+
+    private collectSources(manifest: any): WitSource[] {
+        const sources: WitSource[] = [];
+        const collect = (groups: any, isDownload: boolean) => {
+            if (!groups || typeof groups !== "object") return;
+            for (const quality of Object.keys(groups)) {
+                const list = groups[quality];
+                if (!Array.isArray(list)) continue;
+                for (const item of list) {
+                    if (!item || !TOKEN_RE.test(String(item.token || ""))) continue;
+                    const label = String(item.label || "Server").trim();
+                    if (["linkbox", "transfer", "transfer.it"].indexOf(label.toLowerCase()) >= 0) continue;
+                    sources.push({
+                        quality,
+                        label,
+                        token: String(item.token),
+                        version: String(item.version || "sub"),
+                        lang: String(item.lang || "jp"),
+                        isDownload,
+                    });
+                }
+            }
+        };
+
+        // The current site returns players/downloads. Keep aliases for deployments
+        // that expose the same values as streams/files.
+        collect(manifest.players || manifest.streams, false);
+        collect(manifest.downloads || manifest.files, true);
+        return sources;
+    }
+
+    // --------------------------------------------------------- stream gates
+
+    private async resolveGate(source: WitSource, watchUrl: string, csrf: string): Promise<string> {
+        const kind = source.isDownload ? "download" : "stream";
+        const unlockUrl = `${BASE_URL}/watch/${kind}-source/${source.token}`;
+        const unlock = await this.request(unlockUrl, {
+            method: "POST",
+            body: "",
+            referer: watchUrl,
+            headers: {
+                "X-CSRF-TOKEN": csrf,
+                "Accept": "application/json, text/plain, */*",
+                "Origin": BASE_URL,
+                "X-Requested-With": "XMLHttpRequest",
+                "Sec-Fetch-Dest": "empty",
+                "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        });
+        if (!unlock.ok) throw this.statusError("source token unlock", unlock);
+
+        let gateUrl = `${BASE_URL}/watch/${kind}-gate/${source.token}`;
+        const gateHeaders: Record<string, string> = {
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Sec-Fetch-Dest": source.isDownload ? "document" : "iframe",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Site": "same-origin",
+            "Upgrade-Insecure-Requests": "1",
+        };
+
+        // The gate intentionally does not receive a Referer. Read redirects manually so
+        // the WIT ANIME cookies are never forwarded to a third-party host.
+        for (let hop = 0; hop < 4; hop++) {
+            const gate = await this.request(gateUrl, {
+                redirect: "manual",
+                noReferer: true,
+                headers: gateHeaders,
+            });
+            const location = this.responseHeader(gate, "location");
+            if (location) {
+                const nextUrl = this.absolute(location, gateUrl);
+                if (!this.isWitAnimeUrl(nextUrl)) return nextUrl;
+                gateUrl = nextUrl;
+                continue;
+            }
+            if (!gate.ok) throw this.statusError("stream gate", gate);
+            const html = gate.text();
+            const embed = this.extractEmbedUrl(html, gateUrl);
+            if (embed) return embed;
+        }
+        throw new Error(`WitAnime did not provide a playable link for ${source.label}.`);
+    }
+
+    private extractEmbedUrl(html: string, pageUrl: string): string {
+        const $ = this.pageDoc(html);
+        const frame = $("iframe[src], iframe[data-src]").first();
+        if (frame && frame.length) {
+            const src = frame.attr("src") || frame.attr("data-src") || "";
+            if (src && !src.startsWith("about:")) return this.absolute(src, pageUrl);
+        }
+        const video = $("video[src], source[src]").first();
+        if (video && video.length) {
+            const src = video.attr("src") || "";
+            if (src) return this.absolute(src, pageUrl);
+        }
+        const patterns = [
+            /(?:url|embedUrl|playerUrl)\s*[:=]\s*['"]([^'"]+)['"]/i,
+            /(?:iframe|video)\s*\.\s*src\s*=\s*['"]([^'"]+)['"]/i,
+        ];
+        for (const pattern of patterns) {
+            const match = html.match(pattern);
+            if (match && match[1]) return this.absolute(match[1], pageUrl);
+        }
+        return "";
+    }
+
+    // ------------------------------------------------------------ extractors
+
+    async findEpisodeServer(episode: EpisodeDetails, server: string): Promise<EpisodeServer> {
+        const watchUrl = this.absolute(episode && episode.url ? episode.url : episode.id);
+        if (!watchUrl) throw new Error("Invalid WitAnime episode URL.");
+
+        const { manifest, csrf } = await this.fetchSourceManifest(watchUrl);
+        let sources = this.collectSources(manifest);
+        const requested = String(server || "default").toLowerCase();
+        if (requested !== "default") {
+            const matching = sources.filter((item) => item.label.toLowerCase().indexOf(requested) >= 0);
+            if (matching.length) sources = matching;
+        }
+
+        // Original Japanese/subtitled streams first, then other-language and dubbed sources.
+        sources.sort((a, b) => {
+            const aDub = a.version === "dub" ? 1 : 0;
+            const bDub = b.version === "dub" ? 1 : 0;
+            const aLang = a.lang === "jp" ? 0 : 1;
+            const bLang = b.lang === "jp" ? 0 : 1;
+            const aDownload = a.isDownload ? 1 : 0;
+            const bDownload = b.isDownload ? 1 : 0;
+            return aDownload - bDownload || aDub - bDub || aLang - bLang;
+        });
+        sources = sources.slice(0, MAX_TOKENS_PER_EPISODE);
+        if (!sources.length) throw new Error("WitAnime returned no playable servers for this episode.");
+
+        const videoSources: VideoSource[] = [];
+        for (const source of sources) {
+            try {
+                const embed = await this.resolveGate(source, watchUrl, csrf);
+                const resolved = await this.resolveEmbed(embed, watchUrl, 0);
+                for (const video of resolved) {
+                    videoSources.push({
+                        url: video.url,
+                        type: video.type,
+                        quality: video.quality === "auto" ? this.inferQuality(source.quality) : video.quality,
+                        label: `${source.label} - ${source.quality}${source.version === "dub" ? " (مدبلج)" : ""}`,
+                        subtitles: video.subtitles || [],
+                    } as VideoSource);
+                }
+            } catch (error) {
+                // A single dead server should not prevent the next one from being tried.
+                console.error(`WitAnime: ${source.label} failed: ${String(error)}`);
+            }
+        }
+
+        if (!videoSources.length) {
+            throw new Error("The server list loaded, but none of the available hosts returned a direct video link. Try another episode/server or update the extension.");
+        }
+
+        return {
+            server: server || "default",
+            headers: { "User-Agent": USER_AGENT, "Referer": watchUrl },
+            videoSources,
+        };
+    }
+
+    private async resolveEmbed(url: string, referer: string, depth: number): Promise<ResolvedVideo[]> {
+        if (!url || depth > MAX_EXTRACT_DEPTH) return [];
+        if (this.isDirectVideo(url)) {
+            return [{ url, type: this.inferVideoType(url), quality: this.inferQuality(url), subtitles: [] }];
+        }
+
+        const host = (url.match(/^https?:\/\/([^/?#]+)/i) || ["", ""])[1].toLowerCase();
+        if (host.indexOf("videa.hu") >= 0 || host.indexOf("videakid.hu") >= 0) {
+            const special = await this.resolveVidea(url);
+            if (special.length) return special;
+        }
+        if (host.indexOf("my.mail.ru") >= 0 || host.indexOf("mail.ru") >= 0) {
+            const special = await this.resolveMailRu(url);
+            if (special.length) return special;
+        }
+        if (host.indexOf("yonaplay") >= 0) {
+            const selected = await this.resolveYonaplay(url, referer, depth);
+            if (selected.length) return selected;
+        }
+
+        const res = await this.request(url, {
+            referer,
+            headers: { "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" },
+        });
+        if (!res.ok) return [];
+        const html = res.text().replace(/\\\//g, "/").replace(/&amp;/g, "&");
+        const subtitles = this.subtitleList(html);
+        const out: ResolvedVideo[] = [];
+        const seen = new Set<string>();
+
+        const add = (raw: string, quality: string = "auto") => {
+            const mediaUrl = this.normalizeMediaUrl(raw);
+            if (!/^https?:\/\//i.test(mediaUrl) || !this.isDirectVideo(mediaUrl) || seen.has(mediaUrl)) return;
+            seen.add(mediaUrl);
+            out.push({
+                url: mediaUrl,
+                type: this.inferVideoType(mediaUrl),
+                quality: quality === "auto" ? this.inferQuality(mediaUrl) : quality,
+                subtitles,
+            });
+        };
+
+        // Standard HTML5 sources and common player config fields.
+        const $ = this.pageDoc(html);
+        $("video[src], source[src], source[data-src]").each((_index: number, el: any) => {
+            add(el.attr("src") || el.attr("data-src") || "");
+        });
+        const urlRegex = /https?:\\?\/\\?\/[^\s"'<>\\]+?\.(?:m3u8|mp4|mkv|webm)(?:\?[^\s"'<>\\]*)?/gi;
+        let match: RegExpExecArray | null;
+        while ((match = urlRegex.exec(html)) !== null) add(match[0]);
+        const fileRegex = /(?:file|src|url)\s*[:=]\s*['"]([^'"]+)['"]/gi;
+        while ((match = fileRegex.exec(html)) !== null) add(match[1]);
+
+        // StreamTape exposes the final path in robotlink after a short client-side join.
+        if (!out.length && /streamtape\./i.test(host)) {
+            const st = html.match(/getElementById\(['"]robotlink['"]\)\.innerHTML\s*=\s*['"]([^'"]+)['"]\s*\+\s*\(['"]([^'"]+)['"]\)\.substring\((\d+)\)/i);
+            if (st) add("https:" + st[1] + st[2].substring(parseInt(st[3], 10)), "720p");
+        }
+        if (out.length) return out;
+
+        // Last resort: follow a nested player iframe, with a hard recursion limit.
+        const iframe = $("iframe[src], iframe[data-src]").first();
+        if (iframe && iframe.length) {
+            const nested = iframe.attr("src") || iframe.attr("data-src") || "";
+            if (nested) {
+                const nestedUrl = this.absolute(nested, url);
+                if (nestedUrl !== url) return this.resolveEmbed(nestedUrl, url, depth + 1);
+            }
+        }
+        return [];
+    }
+
+    private async resolveYonaplay(url: string, referer: string, depth: number): Promise<ResolvedVideo[]> {
+        const res = await this.request(url, { referer });
+        if (!res.ok) return [];
+        const $ = this.pageDoc(res.text());
+        const embeds: string[] = [];
+        $(".OD li[onclick], li[onclick]").each((_index: number, el: any) => {
+            const onclick = String(el.attr("onclick") || "");
+            const match = onclick.match(/go_to_player\(['"]([^'"]+)['"]\)/i);
+            if (match && match[1]) {
+                const embed = this.absolute(match[1], url);
+                if (embeds.indexOf(embed) < 0) embeds.push(embed);
+            }
+        });
+        for (const embed of embeds) {
+            const videos = await this.resolveEmbed(embed, url, depth + 1);
+            if (videos.length) return videos;
+        }
+        return [];
+    }
+
+    /** Videa.hu player: decode its nonce-based XML response. */
+    private async resolveVidea(embedUrl: string): Promise<ResolvedVideo[]> {
+        const page = await this.request(embedUrl, { referer: BASE_URL + "/" });
+        if (!page.ok) return [];
+        const html = page.text();
+        const nonceMatch = html.match(/_xt\s*=\s*['"]([^'"]+)['"]/);
+        if (!nonceMatch) return [];
+        const nonce = nonceMatch[1];
+        const first = nonce.substring(0, 32).padEnd(32, "a");
+        const rest = nonce.substring(32);
+        let extracted = "";
+        for (let i = 0; i < 32; i++) {
+            const idx = VIDEA_STUPID_KEY.indexOf(first.charAt(i));
+            const sourceIndex = i - ((idx < 0 ? 0 : idx) - 31);
+            const safe = rest.length ? Math.max(0, Math.min(rest.length - 1, sourceIndex)) : 0;
+            extracted += rest.charAt(safe) || "a";
+        }
+        const seed = this.randomAlphaNumeric(8);
+        const paramT = extracted.substring(0, 16).padEnd(16, "0");
+        const keyPart = extracted.substring(16);
+        const videoIdMatch = embedUrl.match(/[?&]v=([^&]+)/);
+        if (!videoIdMatch) return [];
+        const xml = await this.request(
+            `https://videa.hu/player/xml?platform=desktop&_s=${seed}&_t=${paramT}&v=${videoIdMatch[1]}`,
+            { referer: embedUrl, headers: { "Origin": "https://videa.hu", "Accept": "application/xml,text/xml,*/*" } },
+        );
+        if (!xml.ok) return [];
+        let body = xml.text();
+        const xs = this.responseHeader(xml, "x-videa-xs");
+        if (body.trim().indexOf("<?xml") !== 0) {
+            try {
+                body = this.rc4(this.base64Bytes(body.trim()), keyPart + seed + xs);
+            } catch (_error) {
+                return [];
+            }
+        }
+        const $xml = this.pageDoc(body);
+        const out: ResolvedVideo[] = [];
+        $xml("video_source").each((_index: number, el: any) => {
+            const quality = el.attr("name") || "auto";
+            const expiry = el.attr("exp") || "";
+            let mediaUrl = this.textOf(el);
+            if (mediaUrl && mediaUrl.indexOf("http") !== 0) mediaUrl = "https:" + mediaUrl;
+            const hash = this.textOf($xml(`hash_value_${quality}`).first());
+            if (hash) mediaUrl += `?md5=${hash}&expires=${expiry}`;
+            if (mediaUrl) {
+                out.push({ url: mediaUrl, type: this.inferVideoType(mediaUrl), quality: this.inferQuality(quality), subtitles: [] });
+            }
+        });
+        return out;
+    }
+
+    private async resolveMailRu(embedUrl: string): Promise<ResolvedVideo[]> {
+        const match = embedUrl.match(/video\/embed\/([^/?#]+)/i);
+        if (!match) return [];
+        const response = await this.request(`https://my.mail.ru/+/video/meta/${match[1]}`, { referer: embedUrl });
+        if (!response.ok) return [];
+        let data: any;
+        try { data = JSON.parse(response.text()); } catch (_error) { return []; }
+        const key = response.cookies && response.cookies["video_key"] ? response.cookies["video_key"] : "";
+        const videos: ResolvedVideo[] = [];
+        for (const item of (data && data.videos) || []) {
+            if (!item || !item.url) continue;
+            let mediaUrl = String(item.url);
+            if (mediaUrl.startsWith("//")) mediaUrl = "https:" + mediaUrl;
+            if (key) mediaUrl += (mediaUrl.indexOf("?") >= 0 ? "&" : "?") + "video_key=" + key;
+            videos.push({ url: mediaUrl, type: this.inferVideoType(mediaUrl), quality: this.inferQuality(item.key || mediaUrl), subtitles: [] });
+        }
+        return videos;
+    }
+
+    private randomAlphaNumeric(length: number): string {
+        const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+        let output = "";
+        for (let i = 0; i < length; i++) output += chars.charAt(Math.floor(Math.random() * chars.length));
+        return output;
+    }
+
+    private base64Bytes(input: string): number[] {
+        const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        const clean = input.replace(/[^A-Za-z0-9+/=]/g, "");
+        const bytes: number[] = [];
+        for (let i = 0; i < clean.length; i += 4) {
+            const a = chars.indexOf(clean.charAt(i));
+            const b = chars.indexOf(clean.charAt(i + 1));
+            const c = chars.indexOf(clean.charAt(i + 2));
+            const d = chars.indexOf(clean.charAt(i + 3));
+            bytes.push((a << 2) | (b >> 4));
+            if (c >= 0) bytes.push(((b & 15) << 4) | (c >> 2));
+            if (d >= 0) bytes.push(((c & 3) << 6) | d);
+        }
+        return bytes;
+    }
+
+    private rc4(data: number[], key: string): string {
+        if (!key) throw new Error("Missing Videa key");
+        const keyBytes: number[] = [];
+        for (let i = 0; i < key.length; i++) keyBytes.push(key.charCodeAt(i) & 255);
+        const state: number[] = [];
+        for (let i = 0; i < 256; i++) state[i] = i;
+        let j = 0;
+        for (let i = 0; i < 256; i++) {
+            j = (j + state[i] + keyBytes[i % keyBytes.length]) % 256;
+            const temp = state[i]; state[i] = state[j]; state[j] = temp;
+        }
+        let output = "";
+        let i = 0; j = 0;
+        for (let k = 0; k < data.length; k++) {
+            i = (i + 1) % 256;
+            j = (j + state[i]) % 256;
+            const temp = state[i]; state[i] = state[j]; state[j] = temp;
+            output += String.fromCharCode(data[k] ^ state[(state[i] + state[j]) % 256]);
+        }
+        return output;
+    }
+}
+
+const provider = new Provider();
+provider;
