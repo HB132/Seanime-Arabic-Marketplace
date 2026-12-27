@@ -1,0 +1,16 @@
+[
+  {
+    "id": "animewitcher",
+    "name": "AnimeWitcher",
+    "version": "2.0.0",
+    "author": "Abodabodd",
+    "description": "AnimeWitcher Arabic provider using its current Algolia catalogue and Firestore episode/server API.",
+    "type": "onlinestream-provider",
+    "language": "javascript",
+    "lang": "ar",
+    "icon": "https://raw.githubusercontent.com/Abodabodd/Oldarabrepo/refs/heads/main/img/anime_witcher_round_icon.png",
+    "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animewitcher/manifest.json",
+    "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/animewitcher/main.js",
+    "website": "https://github.com/gcoderp/seanime-extensions/tree/main/src/onlinestream-provider/animewitcher"
+  }
+]
