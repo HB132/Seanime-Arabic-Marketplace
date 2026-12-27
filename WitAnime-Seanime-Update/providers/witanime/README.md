@@ -18,9 +18,9 @@ https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime
 https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Seanime-Update/providers/witanime/manifest.json
 ```
 
-## الإصدار 1.1.5
+## الإصدار 1.1.6
 
-يضيف هذا الإصدار مسارًا احتياطيًا باستخدام ChromeDP عند رفض طلبات التشغيل المباشرة من الموقع. لم يتم اختباره بعد على جهاز المستخدم.
+يضيف هذا الإصدار مسارًا احتياطيًا باستخدام ChromeDP مع إصلاح أخطاء الاقتباس في TypeScript عند رفض طلبات التشغيل المباشرة من الموقع. لم يتم اختباره بعد على جهاز المستخدم.
 
 ## ملاحظات
 
