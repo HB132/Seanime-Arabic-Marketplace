@@ -1,6 +1,6 @@
 # AnimeBlkom for Seanime
 
-Arabic online-stream provider for Seanime.
+Arabic online-stream provider for Seanime (version 0.1.1).
 
 ## Install
 Add the Arabic Anime Marketplace in Seanime, then install **AnimeBlkom**. The provider ID is `animeblkom-hb132`.
