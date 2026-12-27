@@ -1,0 +1,16 @@
+[
+  {
+    "id": "witanime",
+    "name": "WitAnime",
+    "version": "1.1.4",
+    "author": "HB132",
+    "description": "WitAnime diagnostic build. Matches Seanime Chrome 120 identity and tests one default server.",
+    "type": "onlinestream-provider",
+    "language": "typescript",
+    "lang": "ar",
+    "icon": "https://witanime.site/favicon-32.png",
+    "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Seanime-Update/providers/witanime/manifest-1.1.4.json",
+    "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Seanime-Update/providers/witanime/main-1.1.4.ts",
+    "website": "https://github.com/HB132/Seanime-Arabic-Marketplace"
+  }
+]
