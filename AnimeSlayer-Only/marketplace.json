@@ -2,9 +2,9 @@
   {
     "id": "anime-slayer-hb132",
     "name": "AnimeSlayer",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "author": "HB132",
-    "description": "AnimeSlayer.to Arabic provider using its website catalog and episode/player pages.",
+    "description": "AnimeSlayer.to provider rebuilt for Seanime's Goja runtime with expanded episode parsing.",
     "type": "onlinestream-provider",
     "language": "javascript",
     "lang": "ar",
