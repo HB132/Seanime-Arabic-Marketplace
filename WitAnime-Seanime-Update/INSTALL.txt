@@ -1,12 +1,8 @@
-WitAnime Seanime update - version 1.1.0
+WitAnime Seanime update - version 1.1.5
 
-Replace the files in your repository:
-  providers/witanime/main.ts
-  providers/witanime/manifest.json
-  providers/witanime/README.md
-  marketplace.json
+This version adds a ChromeDP browser fallback for episode playback when WitAnime refuses direct HTTP requests.
 
-Then commit/push to the repository's main branch and refresh the marketplace in Seanime.
+Marketplace:
+https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Seanime-Update/marketplace.json
 
-Important: this is an updated test build. It has not been run inside Seanime on a real device here.
-Some video hosts (notably Mega and hosts with anti-bot/challenge pages) may still need dedicated extractors.
+The extension has not been tested inside the user's Seanime installation. If playback still fails, inspect the error details in the Seanime logs.
