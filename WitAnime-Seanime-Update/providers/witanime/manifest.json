@@ -1,11 +1,11 @@
 {
   "id": "witanime",
   "name": "WitAnime",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Seanime-Update/providers/witanime/manifest.json",
   "language": "typescript",
   "type": "onlinestream-provider",
-  "description": "WitAnime Arabic provider for Seanime with per-server source resolution and reduced duplicate requests.",
+  "description": "WitAnime diagnostic build for Seanime. Matches the host's Chrome 120 request identity and uses one default server to reduce rate limiting.",
   "author": "HB132",
   "icon": "https://witanime.site/favicon-32.png",
   "website": "https://witanime.site",
