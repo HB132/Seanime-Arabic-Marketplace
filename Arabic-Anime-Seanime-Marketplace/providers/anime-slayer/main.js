@@ -1,7 +1,7 @@
 class Provider {
     constructor() {
         this.mainUrl = "https://animeslayer.to";
-        this.userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
+        this.userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
         this.cardXorKey = "asxwqa147";
         this.serverXorKey = "AQWXZSCED@@POIUYTRR159";
         this.flareUrl = "https://patrimoines-en-mouvement.org/lib/flare/v3.php";
@@ -44,23 +44,70 @@ class Provider {
         return (slash >= 0 ? baseText.slice(0, slash + 1) : origin + "/") + raw;
     }
 
-    async requestText(url, referer, method, body, extraHeaders) {
+    errorMessage(error) {
+        if (error === null || error === undefined) return "unknown error";
+        if (error && error.message) return String(error.message);
+        try {
+            const encoded = JSON.stringify(error);
+            if (encoded && encoded !== "{}") return encoded;
+        } catch (e) {}
+        return String(error);
+    }
+
+    async requestText(url, referer, method, body, extraHeaders, noCloudFlareBypass) {
         const headers = this.headers(referer || this.mainUrl + "/");
         if (extraHeaders) {
             Object.keys(extraHeaders).forEach(key => { headers[key] = String(extraHeaders[key]); });
         }
-        const options = { method: method || "GET", headers: headers };
+        const options = {
+            method: method || "GET",
+            headers: headers,
+            noCloudflareBypass: !!noCloudFlareBypass
+        };
         if (body !== undefined && body !== null) options.body = body;
-        const res = await fetch(url, options);
-        const text = await res.text();
+
+        const retryPlain = async (reason) => {
+            const detail = String(reason || "unknown request error");
+            if (!noCloudFlareBypass && this.originOf(url) === this.mainUrl) {
+                console.warn("[AnimeSlayer.to] Chrome-impersonated request failed; retrying without Cloudflare bypass. url=" + url + " reason=" + detail);
+                try {
+                    return await this.requestText(url, referer, method, body, extraHeaders, true);
+                } catch (retryError) {
+                    throw new Error("AnimeSlayer request failed. Primary attempt: " + detail +
+                        ". Plain HTTP fallback: " + this.errorMessage(retryError));
+                }
+            }
+            throw new Error("AnimeSlayer request failed (" + (method || "GET") + ") " + url + ": " + detail);
+        };
+
+        let res;
+        try {
+            res = await fetch(url, options);
+        } catch (e) {
+            return await retryPlain("network fetch rejected: " + this.errorMessage(e));
+        }
+
+        let text;
+        try {
+            text = await res.text();
+        } catch (e) {
+            return await retryPlain("could not read response body: " + this.errorMessage(e));
+        }
+
         if (!res || res.status < 200 || res.status >= 300) {
-            throw new Error("AnimeSlayer HTTP " + (res ? res.status : "no response") +
-                " for " + url + (text ? ": " + text.slice(0, 180) : ""));
+            return await retryPlain("HTTP " + (res ? res.status : "no response") +
+                (text ? ": " + text.slice(0, 180) : ""));
         }
-        if (/<title[^>]*>\s*(?:just a moment|access denied|attention required|captcha)/i.test(text.slice(0, 8000)) ||
-            /cf-chl-|__cf_chl_/i.test(text.slice(0, 8000))) {
-            throw new Error("AnimeSlayer returned a Cloudflare/access challenge instead of page content.");
+
+        const opening = text.slice(0, 8000);
+        if (/<title[^>]*>\\s*(?:just a moment|access denied|attention required|captcha)/i.test(opening) ||
+            /cf-chl-|__cf_chl_/i.test(opening)) {
+            return await retryPlain("Cloudflare/access challenge returned instead of page content");
         }
+
+        console.log("[AnimeSlayer.to] HTTP " + res.status + " " + (method || "GET") +
+            " " + url + " chars=" + text.length +
+            " cloudflareBypass=" + (!noCloudFlareBypass));
         return { text: text, url: String(res.url || url), status: res.status };
     }
 
