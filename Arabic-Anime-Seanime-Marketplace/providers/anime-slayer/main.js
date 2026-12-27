@@ -406,17 +406,25 @@ class Provider {
             });
         } catch (e) {}
         if (entries.length) return entries;
+
+        const source = String(html || "");
         const re = /data-href=["']([^"']+)["']/gi;
         let match;
-        while ((match = re.exec(String(html || ""))) !== null) {
-            const context = String(html || "").slice(match.index, Math.min(String(html || "").length, match.index + 1800));
-            const title = context.match(/(?:media-card-title|ep-title|episode-title)[^>]*>\s*([^<]+)/i);
-            const alt = context.match(/<img[^>]*alt=["']([^"']*)["']/i);
+        while ((match = re.exec(source)) !== null) {
+            const after = source.slice(re.lastIndex, Math.min(source.length, re.lastIndex + 2600));
+            const titleMatch =
+                after.match(/(?:episode-title|ep-title|media-card-title)[^>]*>\s*([^<]+)/i) ||
+                after.match(/<span[^>]*class=["'][^"']*(?:episode|ep)[^"']*["'][^>]*>\s*([^<]+)/i);
+            const altMatch = after.match(/<img[^>]*alt=["']([^"']*)["']/i);
+            const numberMatch = after.match(/(?:الحلقة|episode|ep\.?)\s*#?\s*([0-9٠-٩]+)/i);
+            const firstTagEnd = after.indexOf(">");
+            const visible = firstTagEnd >= 0 ? after.slice(firstTagEnd + 1) : after;
+            const visibleText = this.stripHtml(visible.slice(0, 500));
             entries.push({
                 encoded: match[1],
-                text: (title && title[1]) || (alt && alt[1]) || this.stripHtml(context.slice(0, 500)),
+                text: (titleMatch && titleMatch[1]) || (altMatch && altMatch[1]) || visibleText,
                 title: "",
-                number: ""
+                number: (numberMatch && numberMatch[1]) || ""
             });
         }
         return entries;
@@ -442,20 +450,24 @@ class Provider {
     }
 
     findWatchPage(html, titlePage) {
-        let fallback = "";
+        let firstEpisode = "";
+        let firstCta = "";
         try {
             const $ = LoadDoc(html);
             $("a[href]").each((index, element) => {
                 const href = String(element.attr("href") || "");
                 if (href.indexOf("/e/") < 0) return;
+                const target = this.fullUrl(href, titlePage);
+                if (!target) return;
+                if (!firstEpisode) firstEpisode = target;
                 const text = this.cleanTitle(element.text() || "");
                 const cta = /(شاهد\s*(?:ال)?(?:ا|أ|آ)ن|مشاهدة\s+الحلقات|ابدأ\s+المشاهدة|watch\s+now)/i.test(text);
-                const target = this.fullUrl(href, titlePage);
-                if (!fallback) fallback = target;
-                if (cta) fallback = target;
+                if (cta && !firstCta) firstCta = target;
             });
         } catch (e) {}
-        if (fallback) return fallback;
+
+        if (firstCta) return firstCta;
+        if (firstEpisode) return firstEpisode;
 
         const anchors = String(html || "").match(/<a\b[^>]*>[\s\S]*?<\/a>/gi) || [];
         let first = "";
