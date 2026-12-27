@@ -1,0 +1,17 @@
+{
+  "id": "anime-slayer-hb132",
+  "name": "AnimeSlayer",
+  "version": "0.1.0",
+  "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-slayer/manifest.json",
+  "language": "javascript",
+  "type": "onlinestream-provider",
+  "description": "Experimental Arabic AnimeSlayer provider using its public catalogue and episode resolver API.",
+  "author": "HB132",
+  "icon": "https://anslayer.com/favicon.ico",
+  "website": "https://anslayer.com",
+  "readme": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-slayer/README.md",
+  "lang": "ar",
+  "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-slayer/main.js",
+  "isDevelopment": false,
+  "notes": "Experimental port. Search and episode API are based on current Cloudstream provider source; direct public MP4/HLS extraction only. Not device-tested."
+}
