@@ -198,10 +198,10 @@ class Provider {
     }
 
     getJsString(objectText, key) {
-        const re = new RegExp("(?:^|[,\\{])\\s*[\\\"']?" + key + "[\\\"']?\\s*:\\s*([\\\"'])([\\\\s\\\\S]*?)\\\\1");
+        const re = new RegExp("(?:^|[,{])\\s*['\"]?" + key + "['\"]?\\s*:\\s*(['\"])([\\s\\S]*?)\\1");
         const m = re.exec(objectText);
         if (!m) return "";
-        return m[2].replace(/\\\\"/g, '"').replace(/\\\\'/g, "'").replace(/\\\\n/g, "\n");
+        return m[2].replace(/\\(["'])/g, "$1").replace(/\\n/g, "\n");
     }
 
     arabicDigits(value) {
@@ -383,9 +383,9 @@ class Provider {
             name: getConst("name"),
             san: getConst("san"),
             mwsem: getConst("mwsem"),
-            bool: getConst("bool")
+            bool: getConst("bool") || "no"
         };
-        const missing = Object.keys(pageValues).filter(key => !pageValues[key]);
+        const missing = ["name", "san", "mwsem"].filter(key => !pageValues[key]);
         if (missing.length) {
             throw new Error("[AnimeSlayer.to] Episode page is missing player constants: " + missing.join(", "));
         }
