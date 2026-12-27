@@ -2,20 +2,15 @@
   {
     "id": "witanime",
     "name": "WitAnime",
-    "version": "1.1.0",
-    "author": "VoltNR7",
+    "version": "1.1.1",
+    "author": "HB132",
     "description": "WitAnime (witanime.site) — updated Arabic online-stream provider for Seanime.",
     "type": "onlinestream-provider",
     "language": "typescript",
     "lang": "ar",
     "icon": "https://witanime.site/favicon-32.png",
-    "manifestURI": "https://raw.githubusercontent.com/VoltNR7/Seanime-Arabic-Marketplace/main/providers/witanime/manifest.json",
-    "payloadURI": "https://raw.githubusercontent.com/VoltNR7/Seanime-Arabic-Marketplace/main/providers/witanime/main.ts",
-    "website": "https://github.com/VoltNR7/Seanime-Arabic-Marketplace",
-    "flags": "Unscanned",
-    "flaggedBy": [],
-    "workingTag": false,
-    "brokenTag": false,
-    "deprecatedTag": false
+    "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Seanime-Update/providers/witanime/manifest.json",
+    "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/WitAnime-Seanime-Update/providers/witanime/main.ts",
+    "website": "https://github.com/HB132/Seanime-Arabic-Marketplace"
   }
 ]
