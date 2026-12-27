@@ -125,7 +125,7 @@ class Provider {
         const labelled = text.match(/(?:الحلقة|episode|ep\.?)\s*#?\s*(\d+(?:\.\d+)?)/i);
         const any = labelled || text.match(/(\d+(?:\.\d+)?)/);
         const number = any ? parseFloat(any[1]) : fallback;
-        return isFinite(number) && number > 0 ? number : fallback;
+        return isFinite(number) && number > 0 ? Math.floor(number) : fallback;
     }
 
     async searchSite(query, page) {
@@ -348,8 +348,9 @@ class Provider {
             try {
                 const $ = LoadDoc(body);
                 const frames = $("iframe[src]");
-                if (frames.length > 0) {
-                    const next = this.fullUrl(frames.first().attr("src"), result.url);
+                const frameSource = frames.first().attr("src") || "";
+                if (frameSource) {
+                    const next = this.fullUrl(frameSource, result.url);
                     if (next && next !== url) return await this.resolveEmbed(next, result.url, depth + 1);
                 }
             } catch (error) {}
