@@ -2,6 +2,11 @@
 
 A focused repair of VoltNR7's WitAnime 1.0.0 TypeScript provider.
 
+## What changed in 1.0.4
+- Reads the server-specific `gateUrl` and `referrerPolicy` returned by the source endpoint instead of assuming one gate URL/policy for every episode.
+- Logs HTTP 429 and other source/gate failures clearly.
+- Retains the 1.0.3 faster first-working-server behavior.
+
 ## What changed in 1.0.3
 - Reduced the per-request timeout from 30 to 18 seconds.
 - Tries at most three hosters and stops when the first one returns playable media.
