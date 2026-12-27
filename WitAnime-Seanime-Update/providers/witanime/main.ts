@@ -371,7 +371,6 @@ class Provider {
 
         const response = await this.request(sourcesUrl, {
             method: "POST",
-            body: "",
             referer: watchUrl,
             headers: {
                 "X-CSRF-TOKEN": csrf,
@@ -431,7 +430,6 @@ class Provider {
         const unlockUrl = `${BASE_URL}/watch/${kind}-source/${source.token}`;
         const unlock = await this.request(unlockUrl, {
             method: "POST",
-            body: "",
             referer: watchUrl,
             headers: {
                 "X-CSRF-TOKEN": csrf,
@@ -502,6 +500,16 @@ class Provider {
 
     // ------------------------------------------------------------ extractors
 
+    private serverPriority(label: string): number {
+        const name = String(label || "").toLowerCase();
+        if (name.indexOf("videas") >= 0) return 1;
+        if (name.indexOf("videa") >= 0) return 0;
+        if (name.indexOf("dotplay") >= 0) return 2;
+        if (name.indexOf("yonaplay") >= 0) return 3;
+        if (name.indexOf("mail.ru") >= 0) return 4;
+        return 10;
+    }
+
     async findEpisodeServer(episode: EpisodeDetails, server: string): Promise<EpisodeServer> {
         const watchUrl = this.absolute(episode && episode.url ? episode.url : episode.id);
         if (!watchUrl) throw new Error("Invalid WitAnime episode URL.");
@@ -522,7 +530,9 @@ class Provider {
             const bLang = b.lang === "jp" ? 0 : 1;
             const aDownload = a.isDownload ? 1 : 0;
             const bDownload = b.isDownload ? 1 : 0;
-            return aDownload - bDownload || aDub - bDub || aLang - bLang;
+            const aHost = this.serverPriority(a.label);
+            const bHost = this.serverPriority(b.label);
+            return aDownload - bDownload || aHost - bHost || aDub - bDub || aLang - bLang;
         });
         sources = sources.slice(0, MAX_TOKENS_PER_EPISODE);
         if (!sources.length) throw new Error("WitAnime returned no playable servers for this episode.");
@@ -840,7 +850,7 @@ class Provider {
     }
 
     private randomAlphaNumeric(length: number): string {
-        const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+        const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
         let output = "";
         for (let i = 0; i < length; i++) output += chars.charAt(Math.floor(Math.random() * chars.length));
         return output;
