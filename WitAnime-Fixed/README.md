@@ -2,10 +2,11 @@
 
 A focused repair of VoltNR7's WitAnime 1.0.0 TypeScript provider.
 
-## What changed in 1.0.1
+## What changed in 1.0.2
 - Removed the `Referer` header from the `stream-gate` request. WitAnime's current upstream implementation explicitly opens this gate with no referrer.
 - Uses Seanime's supported `redirect: "manual"` fetch option to capture the gate's `Location` response header and resolve the external hoster.
 - Resolves relative iframe/redirect URLs against the gate page, not the Witanime homepage.
+- Handles direct MP4/HLS redirects without downloading the media response as text.
 - Logs an individual host extraction failure instead of silently discarding all diagnostics.
 
 ## Install
