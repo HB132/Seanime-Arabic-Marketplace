@@ -2,6 +2,12 @@
 
 A focused repair of VoltNR7's WitAnime 1.0.0 TypeScript provider.
 
+## What changed in 1.0.3
+- Reduced the per-request timeout from 30 to 18 seconds.
+- Tries at most three hosters and stops when the first one returns playable media.
+- Reduced the pause between failed hosters to 400 ms.
+- Keeps the site's required 1.4-second wait before requesting the source manifest.
+
 ## What changed in 1.0.2
 - Removed the `Referer` header from the `stream-gate` request. WitAnime's current upstream implementation explicitly opens this gate with no referrer.
 - Uses Seanime's supported `redirect: "manual"` fetch option to capture the gate's `Location` response header and resolve the external hoster.
