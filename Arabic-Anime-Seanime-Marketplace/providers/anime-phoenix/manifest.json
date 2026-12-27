@@ -1,0 +1,17 @@
+{
+  "id": "anime-phoenix",
+  "name": "Anime-Phoenix",
+  "version": "1.2.0",
+  "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-phoenix/manifest.json",
+  "language": "javascript",
+  "type": "onlinestream-provider",
+  "description": "Automatically converted Cloudstream Anime-Phoenix extension",
+  "author": "Abodabodd",
+  "icon": "https://yt3.googleusercontent.com/mBIIR5cqQC4Y-o7HaxbkJfs305X6tbHLSNPk6MRMCDJsH8xP0SfGhK-CBDpSmH95wSff9z99sg=s900-c-k-c0x00ffffff-no-rj",
+  "website": "https://github.com/gcoderp/seanime-extensions/tree/main/src/onlinestream-provider/anime-phoenix",
+  "readme": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-phoenix/README.md",
+  "lang": "ar",
+  "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-phoenix/main.js",
+  "isDevelopment": false,
+  "notes": "Adapted upstream Seanime conversion, with getEpisodeServers() compatibility alias. Upstream status NEEDS_REVIEW; not yet device-tested."
+}
