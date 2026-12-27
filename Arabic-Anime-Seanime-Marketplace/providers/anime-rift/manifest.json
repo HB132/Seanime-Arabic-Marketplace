@@ -1,0 +1,17 @@
+{
+  "id": "anime-rift",
+  "name": "AnimeRift",
+  "version": "1.3.0",
+  "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-rift/manifest.json",
+  "language": "javascript",
+  "type": "onlinestream-provider",
+  "description": "⚠️ تنبيه: يُرجى استخدام VPN لتجنب حظر عنوان الـ IP الخاص بك",
+  "author": "Abodabodd",
+  "icon": "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/AnimeRift/icon.png",
+  "website": "https://github.com/gcoderp/seanime-extensions/tree/main/src/onlinestream-provider/anime-rift",
+  "readme": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-rift/README.md",
+  "lang": "ar",
+  "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-rift/main.js",
+  "isDevelopment": false,
+  "notes": "Adapted upstream Seanime conversion, with getEpisodeServers() compatibility alias. Upstream status NEEDS_REVIEW; site recommends VPN; not yet device-tested."
+}
