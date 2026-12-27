@@ -1,7 +1,7 @@
 {
   "id": "anime-slayer-hb132",
   "name": "AnimeSlayer",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "manifestURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-slayer/manifest.json",
   "language": "javascript",
   "type": "onlinestream-provider",
@@ -13,5 +13,5 @@
   "lang": "ar",
   "payloadURI": "https://raw.githubusercontent.com/HB132/Seanime-Arabic-Marketplace/main/Arabic-Anime-Seanime-Marketplace/providers/anime-slayer/main.js",
   "isDevelopment": false,
-  "notes": "0.3.0: Goja-safe parsing, DOM-based extraction with regex fallback, support for title episodes, episodesData and encoded /e/ links, Arabic CTA variants, and the site's Flare handshake. Synthetic parser and mocked handshake checks pass. Live network and in-app playback remain unverified."
+  "notes": "0.3.1: aligns the request User-Agent with Seanime's Chrome 120 TLS fingerprint, retries AnimeSlayer requests through the standard HTTP client when the impersonated request fails or returns a challenge, and logs HTTP status/body length plus actionable fetch errors. Live in-app playback is still unverified."
 }
